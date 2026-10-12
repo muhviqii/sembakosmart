@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SembakoSmart</string>
+    <string name="title_activity_main">SembakoSmart</string>
+    <string name="package_name">com.sembako.app</string>
+    <string name="custom_url_scheme">com.sembako.app</string>
+</resources>

@@ -1,0 +1,106 @@
+import { NextResponse } from "next/server";
+import { PrismaClient, Role } from "@prisma/client";
+
+const prisma = new PrismaClient();
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const { supplierName, items, totalAmount } = body;
+
+    if (!items || !Array.isArray(items) || items.length === 0) {
+      return NextResponse.json(
+        { error: "Daftar barang restock tidak boleh kosong" },
+        { status: 400 }
+      );
+    }
+
+    // 1. Cari atau buat supplier
+    let supplier = await prisma.supplier.findFirst({
+      where: { name: supplierName || "Supplier Umum" },
+    });
+
+    if (!supplier) {
+      supplier = await prisma.supplier.create({
+        data: { name: supplierName || "Supplier Umum" },
+      });
+    }
+
+    // 2. Ambil user default, buat otomatis jika belum ada
+    let defaultUser = await prisma.user.findFirst();
+    if (!defaultUser) {
+      defaultUser = await prisma.user.create({
+        data: {
+          username: "admin",
+          passwordHash: "admin123",
+          name: "Admin Sembako",
+          role: Role.ADMIN,
+        },
+      });
+    }
+
+    // 3. Transaksi Restock & Update Stok
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const purchase = await prisma.$transaction(async (tx: any) => {
+      // 3a. Buat header transaksi Purchase
+      const createdPurchase = await tx.purchase.create({
+        data: {
+          supplierId: supplier.id,
+          createdById: defaultUser.id,
+          totalAmount: Number(totalAmount),
+        },
+      });
+
+      // 3b. Simpan rincian barang, update stok, dan catat mutasi
+      for (const item of items) {
+        const currentProduct = await tx.product.findUnique({
+          where: { id: item.productId },
+        });
+
+        const currentStock = currentProduct ? Number(currentProduct.stock) : 0;
+        const addedQty = Number(item.quantity);
+        const newStock = currentStock + addedQty;
+
+        // Simpan item pembelian
+        await tx.purchaseItem.create({
+          data: {
+            purchaseId: createdPurchase.id,
+            productId: item.productId,
+            quantity: addedQty,
+            cost: Number(item.buyPrice),
+            subtotal: Number(item.subtotal),
+          },
+        });
+
+        // Perbarui stok & harga beli produk
+        await tx.product.update({
+          where: { id: item.productId },
+          data: {
+            stock: newStock,
+            buyPrice: Number(item.buyPrice),
+          },
+        });
+
+        // Catat mutasi stok
+        await tx.stockMovement.create({
+          data: {
+            productId: item.productId,
+            type: "IN",
+            quantity: addedQty,
+            reason: `Restock dari ${supplierName || "Supplier Umum"}`,
+            userId: defaultUser.id,
+          },
+        });
+      }
+
+      return createdPurchase;
+    });
+
+    return NextResponse.json(purchase, { status: 201 });
+  } catch (err: unknown) {
+    console.error("Error POST purchases:", err);
+    const errorMessage =
+      err instanceof Error ? err.message : "Gagal memproses restock barang";
+    return NextResponse.json({ error: errorMessage }, { status: 500 });
+  }
+}
