@@ -33,6 +33,10 @@ import {
   Sparkles,
   MessageCircle,
   Printer,
+  Pencil,
+  UserPlus,
+  SlidersHorizontal,
+  Eye,
 } from "lucide-react";
 import { formatRupiah, getInitials, getProductStatus } from "@/lib/format";
 
@@ -91,6 +95,43 @@ interface DemoMovement {
   actor: string;
   createdAt: string;
 }
+
+interface DemoPurchase {
+  id: string;
+  supplierName: string;
+  productName: string;
+  quantity: number;
+  unit: string;
+  buyPrice: number;
+  totalAmount: number;
+  createdAt: string;
+}
+
+interface DemoUser {
+  id: string;
+  name: string;
+  username: string;
+  role: "ADMIN" | "KASIR";
+  status: "ACTIVE" | "SUSPENDED";
+}
+
+const INITIAL_USERS: DemoUser[] = [
+  { id: "u1", name: "Pemilik Toko (Demo)", username: "pemilik-demo", role: "ADMIN", status: "ACTIVE" },
+  { id: "u2", name: "Kasir Shift Pagi (Demo)", username: "kasir-pagi", role: "KASIR", status: "ACTIVE" },
+];
+
+const INITIAL_PURCHASES: DemoPurchase[] = [
+  {
+    id: "po1",
+    supplierName: "BANDAR TELUR (Demo)",
+    productName: "Beras Premium 5kg",
+    quantity: 10,
+    unit: "sak",
+    buyPrice: 68000,
+    totalAmount: 680000,
+    createdAt: "Kemarin, 16:20",
+  },
+];
 
 const INITIAL_PRODUCTS: DemoProduct[] = [
   { id: "p1", name: "Beras Premium 5kg", sku: "BRS-001", category: "Beras", unit: "sak", buyPrice: 68000, sellPrice: 75000, stock: 18, minStock: 6, avgDailySales: 4.2 },
@@ -194,6 +235,8 @@ export default function InteractiveDemoPage() {
   const [products, setProducts] = useState<DemoProduct[]>(INITIAL_PRODUCTS);
   const [sales, setSales] = useState<DemoSale[]>(INITIAL_SALES);
   const [movements, setMovements] = useState<DemoMovement[]>(INITIAL_MOVEMENTS);
+  const [purchases, setPurchases] = useState<DemoPurchase[]>(INITIAL_PURCHASES);
+  const [demoUsers, setDemoUsers] = useState<DemoUser[]>(INITIAL_USERS);
   const [kasirEnabled, setKasirEnabled] = useState(true);
   const [kasirPerms, setKasirPerms] = useState<Record<string, boolean>>(DEFAULT_KASIR_PERMS);
   const [toast, setToast] = useState("");
@@ -202,22 +245,41 @@ export default function InteractiveDemoPage() {
   const [searchPos, setSearchPos] = useState("");
   const [catPos, setCatPos] = useState("Semua");
   const [cart, setCart] = useState<DemoCartItem[]>([]);
+  const [discountPos, setDiscountPos] = useState<string>("0");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [paidAmount, setPaidAmount] = useState("");
   const [lastReceipt, setLastReceipt] = useState<DemoSale | null>(null);
 
-  // Add Product Demo state
+  // Add / Edit Product Demo state
+  const [searchProd, setSearchProd] = useState("");
   const [newProdOpen, setNewProdOpen] = useState(false);
+  const [editingProd, setEditingProd] = useState<DemoProduct | null>(null);
   const [newProdName, setNewProdName] = useState("");
   const [newProdCat, setNewProdCat] = useState("Beras");
   const [newProdBuy, setNewProdBuy] = useState("50000");
   const [newProdSell, setNewProdSell] = useState("58000");
   const [newProdStock, setNewProdStock] = useState("10");
 
+  // Stock Opname / Mutasi modal state
+  const [opnameOpen, setOpnameOpen] = useState(false);
+  const [opnameProdId, setOpnameProdId] = useState(INITIAL_PRODUCTS[0].id);
+  const [opnameType, setOpnameType] = useState<"IN" | "OUT" | "ADJUSTMENT">("ADJUSTMENT");
+  const [opnameQty, setOpnameQty] = useState("5");
+  const [opnameReason, setOpnameReason] = useState("Stok opname fisik (Demo)");
+
   // Restock Supplier state
+  const [restockSupplier, setRestockSupplier] = useState("BANDAR TELUR (Demo)");
   const [restockProductId, setRestockProductId] = useState(INITIAL_PRODUCTS[1].id);
   const [restockQty, setRestockQty] = useState("10");
   const [stockView, setStockView] = useState<"STOCK" | "HISTORY">("STOCK");
+
+  // Laporan filter state
+  const [reportMethod, setReportMethod] = useState<"ALL" | PaymentMethod>("ALL");
+
+  // Add Kasir Demo modal state
+  const [addUserOpen, setAddUserOpen] = useState(false);
+  const [newUserName, setNewUserName] = useState("");
+  const [newUserEmail, setNewUserEmail] = useState("");
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -228,9 +290,12 @@ export default function InteractiveDemoPage() {
     setProducts(INITIAL_PRODUCTS);
     setSales(INITIAL_SALES);
     setMovements(INITIAL_MOVEMENTS);
+    setPurchases(INITIAL_PURCHASES);
+    setDemoUsers(INITIAL_USERS);
     setKasirEnabled(true);
     setKasirPerms(DEFAULT_KASIR_PERMS);
     setCart([]);
+    setDiscountPos("0");
     setLastReceipt(null);
     setRole("ADMIN");
     setActiveTab("dashboard");
@@ -274,10 +339,28 @@ export default function InteractiveDemoPage() {
     });
   }, [products, catPos, searchPos]);
 
-  const cartTotal = useMemo(
+  const cartSubtotal = useMemo(
     () => cart.reduce((s, item) => s + item.price * item.quantity, 0),
     [cart]
   );
+  const numericDiscount = Math.max(0, Math.min(cartSubtotal, Number(discountPos) || 0));
+  const cartTotal = Math.max(0, cartSubtotal - numericDiscount);
+
+  const filteredMasterProducts = useMemo(() => {
+    const q = searchProd.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+    );
+  }, [products, searchProd]);
+
+  const filteredSales = useMemo(() => {
+    if (reportMethod === "ALL") return sales;
+    return sales.filter((s) => s.paymentMethod === reportMethod);
+  }, [sales, reportMethod]);
 
   const weeklyTrend = useMemo(() => {
     const base = [1450000, 1890000, 1620000, 2150000, 2480000, 2940000];
@@ -387,6 +470,7 @@ export default function InteractiveDemoPage() {
       ...prev,
     ]);
     setCart([]);
+    setDiscountPos("0");
     setPaidAmount("");
     setLastReceipt(newSale);
     showToast(`Transaksi ${inv} berhasil! Stok & Dashboard langsung ter-update.`);
@@ -412,19 +496,32 @@ export default function InteractiveDemoPage() {
     ]);
   };
 
-  const handleQuickRestock = (prodId: string, qty: number) => {
+  const handleQuickRestock = (prodId: string, qty: number, supplierName = "BANDAR TELUR (Demo)") => {
     const prod = products.find((p) => p.id === prodId);
     if (!prod || qty <= 0) return;
     setProducts((prev) =>
       prev.map((p) => (p.id === prodId ? { ...p, stock: p.stock + qty } : p))
     );
+    setPurchases((prev) => [
+      {
+        id: `po_${Date.now()}`,
+        supplierName,
+        productName: prod.name,
+        quantity: qty,
+        unit: prod.unit,
+        buyPrice: prod.buyPrice,
+        totalAmount: prod.buyPrice * qty,
+        createdAt: "Baru saja",
+      },
+      ...prev,
+    ]);
     setMovements((prev) => [
       {
         id: `rst_${Date.now()}`,
         productName: prod.name,
         type: "IN",
         quantity: qty,
-        reason: "Restock Supplier BANDAR TELUR (Demo)",
+        reason: `Restock Supplier ${supplierName}`,
         actor: "Pemilik Demo",
         createdAt: "Baru saja",
       },
@@ -433,9 +530,47 @@ export default function InteractiveDemoPage() {
     showToast(`+${qty} ${prod.unit} "${prod.name}" berhasil masuk stok (simulasi).`);
   };
 
+  const openProductModal = (prod?: DemoProduct) => {
+    if (prod) {
+      setEditingProd(prod);
+      setNewProdName(prod.name);
+      setNewProdCat(prod.category);
+      setNewProdBuy(String(prod.buyPrice));
+      setNewProdSell(String(prod.sellPrice));
+      setNewProdStock(String(prod.stock));
+    } else {
+      setEditingProd(null);
+      setNewProdName("");
+      setNewProdCat("Beras");
+      setNewProdBuy("50000");
+      setNewProdSell("58000");
+      setNewProdStock("10");
+    }
+    setNewProdOpen(true);
+  };
+
   const handleAddDemoProduct = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newProdName.trim()) return;
+    if (editingProd) {
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === editingProd.id
+            ? {
+                ...p,
+                name: newProdName.trim(),
+                category: newProdCat,
+                buyPrice: Number(newProdBuy) || p.buyPrice,
+                sellPrice: Number(newProdSell) || p.sellPrice,
+                stock: Math.max(0, Number(newProdStock) || 0),
+              }
+            : p
+        )
+      );
+      setNewProdOpen(false);
+      showToast(`Produk demo "${newProdName.trim()}" berhasil diperbarui.`);
+      return;
+    }
     const item: DemoProduct = {
       id: `p_${Date.now()}`,
       name: newProdName.trim(),
@@ -444,7 +579,7 @@ export default function InteractiveDemoPage() {
       unit: "pcs",
       buyPrice: Number(newProdBuy) || 10000,
       sellPrice: Number(newProdSell) || 12000,
-      stock: Number(newProdStock) || 0,
+      stock: Math.max(0, Number(newProdStock) || 0),
       minStock: 5,
       avgDailySales: 1.0,
     };
@@ -452,6 +587,65 @@ export default function InteractiveDemoPage() {
     setNewProdOpen(false);
     setNewProdName("");
     showToast(`Produk demo "${item.name}" berhasil ditambahkan di sandbox.`);
+  };
+
+  const handleDeleteDemoProduct = (prod: DemoProduct) => {
+    setProducts((prev) => prev.filter((p) => p.id !== prod.id));
+    setCart((prev) => prev.filter((c) => c.productId !== prod.id));
+    showToast(`Produk demo "${prod.name}" dihapus dari sandbox.`);
+  };
+
+  const handleSubmitOpname = (e: React.FormEvent) => {
+    e.preventDefault();
+    const prod = products.find((p) => p.id === opnameProdId);
+    const val = Math.max(0, Number(opnameQty) || 0);
+    if (!prod) return;
+
+    let nextStock = prod.stock;
+    let deltaQty = val;
+    if (opnameType === "IN") nextStock = prod.stock + val;
+    else if (opnameType === "OUT") nextStock = Math.max(0, prod.stock - val);
+    else {
+      deltaQty = Math.abs(val - prod.stock);
+      nextStock = val;
+    }
+
+    setProducts((prev) =>
+      prev.map((p) => (p.id === prod.id ? { ...p, stock: nextStock } : p))
+    );
+    setMovements((prev) => [
+      {
+        id: `opn_${Date.now()}`,
+        productName: prod.name,
+        type: opnameType,
+        quantity: deltaQty,
+        reason: opnameReason.trim() || "Stok opname demo",
+        actor: role === "ADMIN" ? "Pemilik Demo" : "Kasir Demo",
+        createdAt: "Baru saja",
+      },
+      ...prev,
+    ]);
+    setOpnameOpen(false);
+    showToast(`Mutasi stok "${prod.name}" dicatat (stok kini: ${nextStock} ${prod.unit}).`);
+  };
+
+  const handleAddDemoUser = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newUserName.trim() || !newUserEmail.trim()) return;
+    setDemoUsers((prev) => [
+      ...prev,
+      {
+        id: `u_${Date.now()}`,
+        name: newUserName.trim(),
+        username: newUserEmail.trim(),
+        role: "KASIR",
+        status: "ACTIVE",
+      },
+    ]);
+    setAddUserOpen(false);
+    setNewUserName("");
+    setNewUserEmail("");
+    showToast("Akun Kasir demo berhasil ditambahkan (tetap terkunci khusus 1 Pemilik).");
   };
 
   const handleExportDemoCsv = () => {
@@ -1021,6 +1215,25 @@ export default function InteractiveDemoPage() {
                           })}
                         </div>
 
+                        {cartSubtotal > 0 && (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between text-xs text-[#778397]">
+                              <span>Subtotal</span>
+                              <span className="font-semibold text-[#182230]">{formatRupiah(cartSubtotal)}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="text-[#778397]">Diskon (Rp)</span>
+                              <input
+                                type="number"
+                                min={0}
+                                value={discountPos}
+                                onChange={(e) => setDiscountPos(e.target.value)}
+                                className="w-28 h-8 px-2 rounded-lg border border-[#E8EDF3] bg-[#F8FAFC] text-right font-bold"
+                              />
+                            </div>
+                          </div>
+                        )}
+
                         {paymentMethod === "CASH" && cartTotal > 0 && (
                           <div>
                             <label className="block text-[11px] font-bold text-[#637083] mb-1">
@@ -1033,6 +1246,22 @@ export default function InteractiveDemoPage() {
                               placeholder={String(cartTotal)}
                               className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm font-bold"
                             />
+                            <div className="grid grid-cols-3 gap-1.5 mt-1.5">
+                              {[
+                                { label: "Uang Pas", val: cartTotal },
+                                { label: "+Rp 50rb", val: Math.ceil(cartTotal / 50000) * 50000 },
+                                { label: "+Rp 100rb", val: Math.ceil(cartTotal / 100000) * 100000 },
+                              ].map((q) => (
+                                <button
+                                  key={q.label}
+                                  type="button"
+                                  onClick={() => setPaidAmount(String(q.val))}
+                                  className="py-1 rounded-lg bg-[#F1F5F9] hover:bg-[#E8F7EF] hover:text-[#16845B] text-[10px] font-bold"
+                                >
+                                  {q.label}
+                                </button>
+                              ))}
+                            </div>
                           </div>
                         )}
 
@@ -1057,18 +1286,28 @@ export default function InteractiveDemoPage() {
                 {/* 3. DATA PRODUK */}
                 {activeTab === "produk" && (
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h1 className="text-2xl font-extrabold">Data Produk (Demo)</h1>
-                        <p className="text-xs text-[#778397]">Contoh master katalog sembako dengan harga kulakan & jual</p>
+                        <p className="text-xs text-[#778397]">Bebas tambah, edit, atau hapus produk — hanya di sandbox browser Anda</p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => setNewProdOpen(true)}
-                        className="h-10 px-4 rounded-xl bg-[#16845B] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                        onClick={() => openProductModal()}
+                        className="h-10 px-4 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold inline-flex items-center gap-1.5"
                       >
                         <Plus size={15} /> Tambah Produk Demo
                       </button>
+                    </div>
+                    <div className="bg-white p-3.5 rounded-2xl border border-[#E8EDF3] flex items-center gap-2">
+                      <Search size={16} className="text-[#9AA4B2]" />
+                      <input
+                        type="text"
+                        value={searchProd}
+                        onChange={(e) => setSearchProd(e.target.value)}
+                        placeholder="Cari nama produk, SKU, atau kategori..."
+                        className="w-full text-sm focus:outline-none"
+                      />
                     </div>
                     <div className="bg-white rounded-2xl border border-[#E8EDF3] overflow-x-auto">
                       <table className="w-full text-left border-collapse text-[13px]">
@@ -1080,10 +1319,11 @@ export default function InteractiveDemoPage() {
                             <th className="px-5 py-3.5">Harga Beli</th>
                             <th className="px-5 py-3.5">Harga Jual</th>
                             <th className="px-5 py-3.5">Stok</th>
+                            <th className="px-5 py-3.5 text-center">Aksi</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#F0F3F7]">
-                          {products.map((p) => (
+                          {filteredMasterProducts.map((p) => (
                             <tr key={p.id} className="hover:bg-[#FAFBFD]">
                               <td className="px-5 py-3.5 font-bold">{p.name}</td>
                               <td className="px-5 py-3.5 font-mono text-xs text-[#778397]">{p.sku}</td>
@@ -1092,6 +1332,26 @@ export default function InteractiveDemoPage() {
                               <td className="px-5 py-3.5 font-bold text-[#16845B]">{formatRupiah(p.sellPrice)}</td>
                               <td className="px-5 py-3.5 font-semibold">
                                 {p.stock} {p.unit}
+                              </td>
+                              <td className="px-5 py-3.5">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openProductModal(p)}
+                                    className="w-8 h-8 rounded-lg border border-[#E8EDF3] hover:border-[#16845B] hover:text-[#16845B] text-[#637083] flex items-center justify-center"
+                                    title="Edit produk demo"
+                                  >
+                                    <Pencil size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteDemoProduct(p)}
+                                    className="w-8 h-8 rounded-lg border border-[#E8EDF3] hover:border-[#DC2626] hover:text-[#DC2626] text-[#637083] flex items-center justify-center"
+                                    title="Hapus produk demo"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -1165,27 +1425,36 @@ export default function InteractiveDemoPage() {
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h1 className="text-2xl font-extrabold">Manajemen Stok &amp; Mutasi</h1>
-                        <p className="text-xs text-[#778397]">Penyesuaian stok cepat &amp; riwayat keluar-masuk barang</p>
+                        <p className="text-xs text-[#778397]">Penyesuaian stok cepat, stok opname &amp; riwayat keluar-masuk barang</p>
                       </div>
-                      <div className="inline-flex p-1 bg-white border border-[#E8EDF3] rounded-xl">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setStockView("STOCK")}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
-                            stockView === "STOCK" ? "bg-[#16845B] text-white" : "text-[#637083]"
-                          }`}
+                          onClick={() => setOpnameOpen(true)}
+                          className="h-10 px-4 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold inline-flex items-center gap-1.5"
                         >
-                          Daftar Stok ({products.length})
+                          <SlidersHorizontal size={14} /> Catat Mutasi / Opname
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setStockView("HISTORY")}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
-                            stockView === "HISTORY" ? "bg-[#16845B] text-white" : "text-[#637083]"
-                          }`}
-                        >
-                          Riwayat Mutasi ({movements.length})
-                        </button>
+                        <div className="inline-flex p-1 bg-white border border-[#E8EDF3] rounded-xl">
+                          <button
+                            type="button"
+                            onClick={() => setStockView("STOCK")}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
+                              stockView === "STOCK" ? "bg-[#16845B] text-white" : "text-[#637083]"
+                            }`}
+                          >
+                            Daftar Stok ({products.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStockView("HISTORY")}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
+                              stockView === "HISTORY" ? "bg-[#16845B] text-white" : "text-[#637083]"
+                            }`}
+                          >
+                            Riwayat Mutasi ({movements.length})
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -1259,43 +1528,79 @@ export default function InteractiveDemoPage() {
 
                 {/* 6. PEMBELIAN SUPPLIER */}
                 {activeTab === "pembelian" && (
-                  <div className="max-w-2xl bg-white p-6 rounded-2xl border border-[#E8EDF3] space-y-4">
-                    <div>
-                      <h1 className="text-2xl font-extrabold">Pembelian Supplier (Restock Demo)</h1>
-                      <p className="text-xs text-[#778397]">Input barang masuk dari agen grosir dan stok langsung bertambah</p>
-                    </div>
-                    <div className="space-y-3">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    <div className="lg:col-span-5 bg-white p-6 rounded-2xl border border-[#E8EDF3] space-y-4">
                       <div>
-                        <label className="block text-xs font-bold mb-1">Pilih Produk</label>
-                        <select
-                          value={restockProductId}
-                          onChange={(e) => setRestockProductId(e.target.value)}
-                          className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] text-sm"
+                        <h1 className="text-xl font-extrabold">Input Pembelian Supplier</h1>
+                        <p className="text-xs text-[#778397]">Simulasi kulakan barang masuk &amp; update stok otomatis</p>
+                      </div>
+                      <div className="space-y-3">
+                        <div>
+                          <label className="block text-xs font-bold mb-1">Nama Supplier</label>
+                          <input
+                            type="text"
+                            value={restockSupplier}
+                            onChange={(e) => setRestockSupplier(e.target.value)}
+                            className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold mb-1">Pilih Produk</label>
+                          <select
+                            value={restockProductId}
+                            onChange={(e) => setRestockProductId(e.target.value)}
+                            className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] text-sm"
+                          >
+                            {products.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} (Stok: {p.stock} {p.unit})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold mb-1">Jumlah Restock Masuk</label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={restockQty}
+                            onChange={(e) => setRestockQty(e.target.value)}
+                            className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] text-sm"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleQuickRestock(
+                              restockProductId,
+                              Number(restockQty) || 1,
+                              restockSupplier.trim() || "Supplier Demo"
+                            )
+                          }
+                          className="w-full h-11 px-5 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold"
                         >
-                          {products.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} (Stok saat ini: {p.stock} {p.unit})
-                            </option>
-                          ))}
-                        </select>
+                          Simpan Barang Masuk (Simulasi)
+                        </button>
                       </div>
-                      <div>
-                        <label className="block text-xs font-bold mb-1">Jumlah Restock Masuk</label>
-                        <input
-                          type="number"
-                          min={1}
-                          value={restockQty}
-                          onChange={(e) => setRestockQty(e.target.value)}
-                          className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] text-sm"
-                        />
+                    </div>
+
+                    <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E8EDF3] overflow-hidden">
+                      <div className="px-5 py-4 border-b border-[#E8EDF3]">
+                        <h2 className="text-sm font-extrabold">Riwayat Pembelian Supplier ({purchases.length})</h2>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleQuickRestock(restockProductId, Number(restockQty) || 1)}
-                        className="h-11 px-5 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold"
-                      >
-                        Simpan Barang Masuk (Simulasi)
-                      </button>
+                      <div className="divide-y divide-[#F0F3F7]">
+                        {purchases.map((po) => (
+                          <div key={po.id} className="px-5 py-3.5 flex items-center justify-between gap-3">
+                            <div>
+                              <p className="text-xs font-bold">{po.productName} (+{po.quantity} {po.unit})</p>
+                              <p className="text-[11px] text-[#778397]">{po.supplierName} · {po.createdAt}</p>
+                            </div>
+                            <span className="text-xs font-extrabold text-[#16845B]">
+                              {formatRupiah(po.totalAmount)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1306,15 +1611,31 @@ export default function InteractiveDemoPage() {
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h1 className="text-2xl font-extrabold">Laporan Penjualan (Demo)</h1>
-                        <p className="text-xs text-[#778397]">Rekap transaksi &amp; ekspor CSV siap Excel</p>
+                        <p className="text-xs text-[#778397]">Filter metode bayar, lihat detail struk &amp; ekspor CSV siap Excel</p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={handleExportDemoCsv}
-                        className="h-10 px-4 rounded-xl bg-[#16845B] text-white text-xs font-bold inline-flex items-center gap-1.5"
-                      >
-                        <Download size={14} /> Ekspor CSV Demo
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex p-1 bg-white border border-[#E8EDF3] rounded-xl">
+                          {(["ALL", "CASH", "QRIS", "DEBIT"] as const).map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => setReportMethod(m)}
+                              className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+                                reportMethod === m ? "bg-[#16845B] text-white" : "text-[#637083]"
+                              }`}
+                            >
+                              {m === "ALL" ? "Semua" : m}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleExportDemoCsv}
+                          className="h-10 px-4 rounded-xl bg-[#16845B] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                        >
+                          <Download size={14} /> Ekspor CSV
+                        </button>
+                      </div>
                     </div>
                     <div className="bg-white rounded-2xl border border-[#E8EDF3] overflow-x-auto">
                       <table className="w-full text-left border-collapse text-[13px]">
@@ -1325,11 +1646,12 @@ export default function InteractiveDemoPage() {
                             <th className="px-5 py-3.5">Operator</th>
                             <th className="px-5 py-3.5">Metode</th>
                             <th className="px-5 py-3.5 text-right">Total</th>
+                            <th className="px-5 py-3.5 text-center">Struk</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#F0F3F7]">
-                          {sales.map((s) => (
-                            <tr key={s.id}>
+                          {filteredSales.map((s) => (
+                            <tr key={s.id} className="hover:bg-[#FAFBFD]">
                               <td className="px-5 py-3.5 font-mono text-xs font-bold">{s.invoiceNumber}</td>
                               <td className="px-5 py-3.5 text-[#778397]">{s.createdAt}</td>
                               <td className="px-5 py-3.5">{s.cashierName}</td>
@@ -1339,6 +1661,15 @@ export default function InteractiveDemoPage() {
                                 </span>
                               </td>
                               <td className="px-5 py-3.5 text-right font-extrabold">{formatRupiah(s.totalAmount)}</td>
+                              <td className="px-5 py-3.5 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => setLastReceipt(s)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E8EDF3] hover:border-[#16845B] text-xs font-bold text-[#16845B]"
+                                >
+                                  <Eye size={13} /> Lihat
+                                </button>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -1350,11 +1681,20 @@ export default function InteractiveDemoPage() {
                 {/* 8. PENGGUNA & HAK AKSES (LIVE RBAC DEMO) */}
                 {activeTab === "pengguna" && (
                   <div className="space-y-5">
-                    <div>
-                      <h1 className="text-2xl font-extrabold">Pengguna &amp; Hak Akses (Demo RBAC)</h1>
-                      <p className="text-xs text-[#778397] mt-1">
-                        Matikan/nyalakan sakelar Kasir di bawah, lalu klik <strong>Kasir (KASIR)</strong> di bar atas untuk menguji langsung penegakan izin!
-                      </p>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h1 className="text-2xl font-extrabold">Pengguna &amp; Hak Akses (Demo RBAC)</h1>
+                        <p className="text-xs text-[#778397] mt-1">
+                          Matikan/nyalakan sakelar Kasir di bawah, lalu klik <strong>Kasir (KASIR)</strong> di bar atas untuk menguji langsung penegakan izin!
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAddUserOpen(true)}
+                        className="h-10 px-4 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <UserPlus size={14} /> Tambah Akun Kasir Demo
+                      </button>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1440,6 +1780,46 @@ export default function InteractiveDemoPage() {
                           })}
                         </tbody>
                       </table>
+                    </div>
+
+                    {/* Daftar Akun Demo */}
+                    <div className="bg-white rounded-2xl border border-[#E8EDF3] overflow-hidden">
+                      <div className="px-6 py-4 border-b border-[#E8EDF3]">
+                        <h2 className="text-sm font-extrabold">Daftar Akun Terdaftar (Simulasi 1 Pemilik + N Kasir)</h2>
+                      </div>
+                      <div className="divide-y divide-[#F0F3F7]">
+                        {demoUsers.map((u) => (
+                          <div key={u.id} className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <p className="text-xs font-bold">{u.name}</p>
+                              <p className="text-[11px] font-mono text-[#778397]">{u.username}</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                  u.role === "ADMIN"
+                                    ? "bg-[#E8F7EF] text-[#16845B]"
+                                    : "bg-[#EAF1FF] text-[#477CCE]"
+                                }`}
+                              >
+                                {u.role === "ADMIN" ? "Pemilik Utama (1/1)" : "Kasir (KASIR)"}
+                              </span>
+                              {u.role !== "ADMIN" && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDemoUsers((prev) => prev.filter((x) => x.id !== u.id));
+                                    showToast(`Akun kasir demo "${u.name}" dihapus.`);
+                                  }}
+                                  className="px-2 py-1 rounded-lg border border-[#FEE2E2] text-[#DC2626] text-[11px] font-bold"
+                                >
+                                  Hapus
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1538,12 +1918,14 @@ export default function InteractiveDemoPage() {
         </div>
       )}
 
-      {/* Add Demo Product Modal */}
+      {/* Add / Edit Demo Product Modal */}
       {newProdOpen && (
         <div className="fixed inset-0 z-50 bg-[#182230]/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-[#E8EDF3]">
-              <h3 className="text-sm font-extrabold">Tambah Produk Demo (Sandbox)</h3>
+              <h3 className="text-sm font-extrabold">
+                {editingProd ? "Edit Produk Demo (Sandbox)" : "Tambah Produk Demo (Sandbox)"}
+              </h3>
               <button type="button" onClick={() => setNewProdOpen(false)}>
                 <X size={18} />
               </button>
@@ -1571,7 +1953,7 @@ export default function InteractiveDemoPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">Stok Awal</label>
+                  <label className="block text-xs font-bold mb-1">Stok</label>
                   <input
                     type="number"
                     value={newProdStock}
@@ -1604,7 +1986,127 @@ export default function InteractiveDemoPage() {
                 type="submit"
                 className="w-full h-10 rounded-xl bg-[#16845B] text-white text-xs font-bold"
               >
-                Simpan ke Sandbox Demo
+                {editingProd ? "Simpan Perubahan Demo" : "Simpan ke Sandbox Demo"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Catat Mutasi / Stok Opname Demo */}
+      {opnameOpen && (
+        <div className="fixed inset-0 z-50 bg-[#182230]/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-[#E8EDF3]">
+              <h3 className="text-sm font-extrabold">Catat Mutasi / Stok Opname (Demo)</h3>
+              <button type="button" onClick={() => setOpnameOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleSubmitOpname} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold mb-1">Produk</label>
+                <select
+                  value={opnameProdId}
+                  onChange={(e) => setOpnameProdId(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] text-sm"
+                >
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} (Saat ini: {p.stock} {p.unit})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold mb-1">Jenis Mutasi</label>
+                  <select
+                    value={opnameType}
+                    onChange={(e) =>
+                      setOpnameType(e.target.value as "IN" | "OUT" | "ADJUSTMENT")
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] text-sm"
+                  >
+                    <option value="ADJUSTMENT">Stok Opname (Set Fisik)</option>
+                    <option value="IN">Stok Masuk (+)</option>
+                    <option value="OUT">Stok Keluar (-)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">
+                    {opnameType === "ADJUSTMENT" ? "Stok Fisik Baru" : "Jumlah"}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={opnameQty}
+                    onChange={(e) => setOpnameQty(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold mb-1">Alasan / Catatan</label>
+                <input
+                  type="text"
+                  value={opnameReason}
+                  onChange={(e) => setOpnameReason(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full h-10 rounded-xl bg-[#16845B] text-white text-xs font-bold"
+              >
+                Simpan Mutasi Demo
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tambah Akun Kasir Demo */}
+      {addUserOpen && (
+        <div className="fixed inset-0 z-50 bg-[#182230]/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-[#E8EDF3]">
+              <h3 className="text-sm font-extrabold">Tambah Akun Kasir Demo</h3>
+              <button type="button" onClick={() => setAddUserOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleAddDemoUser} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold mb-1">Nama Kasir</label>
+                <input
+                  type="text"
+                  required
+                  value={newUserName}
+                  onChange={(e) => setNewUserName(e.target.value)}
+                  placeholder="Contoh: Kasir Shift Sore"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold mb-1">Email / Username Demo</label>
+                <input
+                  type="text"
+                  required
+                  value={newUserEmail}
+                  onChange={(e) => setNewUserEmail(e.target.value)}
+                  placeholder="Contoh: kasir-sore@demo.local"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] text-sm"
+                />
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#E8F7EF] text-[11px] font-semibold text-[#16845B]">
+                Khusus 1 Pemilik Toko — akun tambahan otomatis berperan sebagai Kasir (KASIR).
+              </div>
+              <button
+                type="submit"
+                className="w-full h-10 rounded-xl bg-[#16845B] text-white text-xs font-bold"
+              >
+                Tambah ke Sandbox Demo
               </button>
             </form>
           </div>
