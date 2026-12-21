@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requireActiveUser } from "@/lib/auth-sync";
 
 // GET: Mengambil daftar produk
 export async function GET() {
   try {
+    const auth = await requireActiveUser();
+    if (auth.errorResponse) return auth.errorResponse;
+
     const products = await prisma.product.findMany({
       include: {
         category: true,
@@ -25,6 +29,9 @@ export async function GET() {
 // POST: Menyimpan produk baru
 export async function POST(request: Request) {
   try {
+    const auth = await requireActiveUser();
+    if (auth.errorResponse) return auth.errorResponse;
+
     const body = await request.json();
     const { name, barcode, sku, buyPrice, sellPrice, stock, minStock, categoryId } = body;
 

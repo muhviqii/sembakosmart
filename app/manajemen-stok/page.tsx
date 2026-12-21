@@ -97,8 +97,14 @@ export default function StockManagementPage() {
       }
     }
     fetchStock();
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        fetchStock();
+      }
+    }, 20000);
     return () => {
       active = false;
+      clearInterval(interval);
     };
   }, [refreshKey]);
 

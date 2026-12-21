@@ -56,6 +56,7 @@ interface AuthUser {
   username: string;
   name: string;
   role: "ADMIN" | "KASIR";
+  status?: "ACTIVE" | "PENDING" | "SUSPENDED";
   email?: string;
 }
 
@@ -151,36 +152,48 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         });
     };
 
-    fetch("/api/auth/me", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (mounted && data?.user) {
-          setCurrentUser(data.user);
-        }
-      })
-      .catch(() => {
-        // handled by Clerk middleware
-      });
+    const loadAll = () => {
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (mounted && data?.user) {
+            setCurrentUser(data.user);
+          }
+        })
+        .catch(() => {
+          // handled by Clerk middleware
+        });
 
-    loadPermissions();
+      loadPermissions();
 
-    fetch("/api/dashboard", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!mounted || !data) return;
-        if (Array.isArray(data.lowStockProducts)) {
-          setAlerts(data.lowStockProducts.slice(0, 6));
-        }
-      })
-      .catch(() => {
-        if (mounted) setAlerts([]);
-      });
+      fetch("/api/dashboard", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!mounted || !data) return;
+          if (Array.isArray(data.lowStockProducts)) {
+            setAlerts(data.lowStockProducts.slice(0, 6));
+          }
+        })
+        .catch(() => {
+          if (mounted) setAlerts([]);
+        });
+    };
+
+    loadAll();
+
+    // Real-time multi-HP sync every 20 seconds when tab is visible
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        loadAll();
+      }
+    }, 20000);
 
     const handlePermsEvent = () => loadPermissions();
     window.addEventListener("sembakosmart:permissions-updated", handlePermsEvent);
 
     return () => {
       mounted = false;
+      clearInterval(interval);
       window.removeEventListener("sembakosmart:permissions-updated", handlePermsEvent);
     };
   }, [pathname, isAuthPage]);
@@ -205,6 +218,58 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   if (isAuthPage) {
     return <>{children}</>;
+  }
+
+  // Gate pending or suspended accounts (internal store app: only 1 Owner + approved Cashiers)
+  if (currentUser && currentUser.status && currentUser.status !== "ACTIVE") {
+    const isPending = currentUser.status === "PENDING";
+    return (
+      <div className="min-h-screen bg-[#F6F8FB] flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-[#E8EDF3] shadow-sm p-8 text-center space-y-5">
+          <div className="w-14 h-14 rounded-2xl bg-[#FFF3DF] text-[#C27816] flex items-center justify-center mx-auto">
+            <ShieldAlert size={28} />
+          </div>
+          <div>
+            <p className="text-[10px] font-extrabold tracking-widest text-[#16845B] uppercase mb-1">
+              Portal Internal Toko Sembako Berkah Jaya
+            </p>
+            <h1 className="text-xl font-extrabold text-[#182230]">
+              {isPending
+                ? "Menunggu Persetujuan Pemilik Toko"
+                : "Akun Karyawan Dinonaktifkan"}
+            </h1>
+            <p className="text-xs text-[#778397] mt-2 leading-relaxed">
+              {isPending
+                ? `Halo ${currentUser.name}, aplikasi SembakoSmart khusus untuk Pemilik (Kang Syarif) dan karyawan Kasir. Minta Kang Syarif menyetujui akun Anda di menu Pengguna & Akses.`
+                : "Akses akun Anda sedang dinonaktifkan sementara oleh Pemilik Toko (Kang Syarif)."}
+            </p>
+          </div>
+          <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E8EDF3] text-xs text-[#637083]">
+            Akun terdaftar:{" "}
+            <strong className="text-[#182230]">
+              {currentUser.email || currentUser.username}
+            </strong>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="flex-1 h-10 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold transition"
+            >
+              Cek Status Persetujuan
+            </button>
+            <button
+              type="button"
+              disabled={loggingOut}
+              onClick={handleLogout}
+              className="flex-1 h-10 rounded-xl border border-[#FEE2E2] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+            >
+              <LogOut size={14} /> {loggingOut ? "Keluar..." : "Keluar Akun"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const displayName = currentUser?.name || "SembakoSmart";

@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requireActiveUser } from "@/lib/auth-sync";
 
 export async function GET(request: Request) {
+  const auth = await requireActiveUser();
+  if (auth.errorResponse) return auth.errorResponse;
+
   // Ambil parameter tanggal di luar try/catch
   const { searchParams } = new URL(request.url);
   const startDateParam = searchParams.get("startDate");

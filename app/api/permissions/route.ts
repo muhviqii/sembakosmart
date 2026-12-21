@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getOrSyncCurrentUser } from "@/lib/auth-sync";
+import { requireActiveUser } from "@/lib/auth-sync";
 
 export interface KasirPermissionsPayload {
   enabled: boolean;
@@ -66,10 +66,8 @@ function sanitizePermissions(input: unknown): KasirPermissionsPayload {
 
 export async function GET() {
   try {
-    const current = await getOrSyncCurrentUser();
-    if (!current) {
-      return NextResponse.json({ error: "Silakan login terlebih dahulu" }, { status: 401 });
-    }
+    const auth = await requireActiveUser();
+    if (auth.errorResponse) return auth.errorResponse;
 
     const row = await prisma.appSetting.findUnique({
       where: { key: SETTING_KEY },
@@ -93,10 +91,9 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   try {
-    const current = await getOrSyncCurrentUser();
-    if (!current) {
-      return NextResponse.json({ error: "Silakan login terlebih dahulu" }, { status: 401 });
-    }
+    const auth = await requireActiveUser();
+    if (auth.errorResponse) return auth.errorResponse;
+    const current = auth.user;
     if (current.role !== "ADMIN") {
       return NextResponse.json(
         { error: "Hanya Pemilik Toko (ADMIN) yang dapat mengubah hak akses peran." },

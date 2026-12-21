@@ -1,5 +1,6 @@
+import { NextResponse } from "next/server";
 import { currentUser } from "@clerk/nextjs/server";
-import { Role } from "@prisma/client";
+import { AccountStatus, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 
@@ -8,14 +9,13 @@ export interface SyncedUser {
   username: string;
   name: string;
   role: "ADMIN" | "KASIR";
+  status: "ACTIVE" | "PENDING" | "SUSPENDED";
   email?: string;
   imageUrl?: string;
 }
 
-const OWNER_EMAILS = new Set([
-  "pemilik@sembakosmart.id",
-  "bayusamudrab08@gmail.com",
-]);
+const SOLE_OWNER_EMAIL = "pemilik@sembakosmart.id";
+const PREAPPROVED_KASIR_EMAILS = new Set(["kasir@sembakosmart.id"]);
 
 export async function getOrSyncCurrentUser(): Promise<SyncedUser | null> {
   const clerkUser = await currentUser();
@@ -39,9 +39,6 @@ export async function getOrSyncCurrentUser(): Promise<SyncedUser | null> {
     normalizedEmail.split("@")[0] ||
     "Pengguna SembakoSmart";
 
-  const metaRole =
-    (clerkUser.publicMetadata?.role as string | undefined)?.toUpperCase();
-
   let dbUser = await prisma.user.findFirst({
     where: {
       OR: [
@@ -54,10 +51,25 @@ export async function getOrSyncCurrentUser(): Promise<SyncedUser | null> {
   });
 
   if (!dbUser) {
-    const isOwner =
-      metaRole === "ADMIN" ||
-      OWNER_EMAILS.has(normalizedEmail) ||
+    const isSoleOwner =
+      normalizedEmail === SOLE_OWNER_EMAIL ||
       baseUsername.toLowerCase() === "syarif";
+
+    const isPreapprovedKasir =
+      PREAPPROVED_KASIR_EMAILS.has(normalizedEmail) ||
+      baseUsername.toLowerCase() === "kasir";
+
+    const existingOwnerCount = isSoleOwner
+      ? await prisma.user.count({ where: { role: Role.ADMIN } })
+      : 1;
+
+    const assignedRole =
+      isSoleOwner && existingOwnerCount === 0 ? Role.ADMIN : Role.KASIR;
+
+    const assignedStatus =
+      isSoleOwner || isPreapprovedKasir
+        ? AccountStatus.ACTIVE
+        : AccountStatus.PENDING;
 
     const randomHash = await bcrypt.hash(`clerk_${clerkUser.id}_${Date.now()}`, 10);
     dbUser = await prisma.user.create({
@@ -65,13 +77,17 @@ export async function getOrSyncCurrentUser(): Promise<SyncedUser | null> {
         username: baseUsername,
         name: fullName,
         passwordHash: randomHash,
-        role: isOwner ? Role.ADMIN : Role.KASIR,
+        role: assignedRole,
+        status: assignedStatus,
       },
     });
-  } else if (metaRole === "ADMIN" && dbUser.role !== Role.ADMIN) {
+  } else if (
+    (normalizedEmail === SOLE_OWNER_EMAIL || dbUser.username.toLowerCase() === "syarif") &&
+    dbUser.status !== AccountStatus.ACTIVE
+  ) {
     dbUser = await prisma.user.update({
       where: { id: dbUser.id },
-      data: { role: Role.ADMIN },
+      data: { status: AccountStatus.ACTIVE },
     });
   }
 
@@ -80,7 +96,37 @@ export async function getOrSyncCurrentUser(): Promise<SyncedUser | null> {
     username: dbUser.username,
     name: dbUser.name,
     role: dbUser.role === Role.ADMIN ? "ADMIN" : "KASIR",
+    status: dbUser.status,
     email: primaryEmail || undefined,
     imageUrl: clerkUser.imageUrl || undefined,
   };
+}
+
+export async function requireActiveUser(): Promise<
+  { user: SyncedUser; errorResponse?: never } | { user?: never; errorResponse: NextResponse }
+> {
+  const user = await getOrSyncCurrentUser();
+  if (!user) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: "Silakan login terlebih dahulu." },
+        { status: 401 }
+      ),
+    };
+  }
+  if (user.status !== "ACTIVE") {
+    return {
+      errorResponse: NextResponse.json(
+        {
+          error:
+            user.status === "PENDING"
+              ? "Akun Anda menunggu persetujuan Pemilik Toko (Kang Syarif)."
+              : "Akun Anda sedang dinonaktifkan oleh Pemilik Toko.",
+          status: user.status,
+        },
+        { status: 403 }
+      ),
+    };
+  }
+  return { user };
 }

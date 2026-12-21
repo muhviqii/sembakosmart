@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getOrSyncCurrentUser } from "@/lib/auth-sync";
+import { requireActiveUser } from "@/lib/auth-sync";
 
 export async function GET() {
   try {
+    const auth = await requireActiveUser();
+    if (auth.errorResponse) return auth.errorResponse;
+
     const [products, movements] = await Promise.all([
       prisma.product.findMany({
         include: { category: true },
@@ -31,6 +34,10 @@ export async function GET() {
 
 export async function PATCH(request: Request) {
   try {
+    const auth = await requireActiveUser();
+    if (auth.errorResponse) return auth.errorResponse;
+    const currentUser = auth.user;
+
     const body = await request.json();
     const { productId, newStock, minStock, reason, type } = body;
 
@@ -52,7 +59,6 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const currentUser = await getOrSyncCurrentUser();
     const diff = newStock - existing.stock;
     const movementType =
       type || (diff > 0 ? "IN" : diff < 0 ? "OUT" : "ADJUSTMENT");

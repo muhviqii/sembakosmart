@@ -12,6 +12,12 @@ enum Role {
   KASIR
 }
 
+enum AccountStatus {
+  ACTIVE
+  PENDING
+  SUSPENDED
+}
+
 model StoreProfile {
   id          String   @id @default(uuid())
   name        String
@@ -27,6 +33,7 @@ model User {
   passwordHash String
   name         String
   role         Role            @default(KASIR)
+  status       AccountStatus   @default(ACTIVE)
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 

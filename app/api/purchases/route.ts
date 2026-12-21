@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { Role } from "@prisma/client";
-import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
-import { getOrSyncCurrentUser } from "@/lib/auth-sync";
+import { requireActiveUser } from "@/lib/auth-sync";
 
 export async function GET() {
   try {
+    const auth = await requireActiveUser();
+    if (auth.errorResponse) return auth.errorResponse;
+
     const purchases = await prisma.purchase.findMany({
       include: {
         supplier: true,
@@ -31,6 +32,10 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const auth = await requireActiveUser();
+    if (auth.errorResponse) return auth.errorResponse;
+    const actorId = auth.user.id;
+
     const body = await request.json();
     const { supplierName, items, totalAmount } = body;
 
@@ -52,26 +57,7 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2. Ambil user yang sedang login (atau fallback user pertama jika belum ada)
-    const loggedInUser = await getOrSyncCurrentUser();
-    let actorId = loggedInUser?.id;
-    if (!actorId) {
-      let defaultUser = await prisma.user.findFirst();
-      if (!defaultUser) {
-        const hashedPassword = await bcrypt.hash("admin123", 10);
-        defaultUser = await prisma.user.create({
-          data: {
-            username: "syarif",
-            passwordHash: hashedPassword,
-            name: "Syarif (Pemilik Toko)",
-            role: Role.ADMIN,
-          },
-        });
-      }
-      actorId = defaultUser.id;
-    }
-
-    // 3. Transaksi Restock & Update Stok
+    // 2. Transaksi Restock & Update Stok (tercatat atas nama pengguna yang login)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const purchase = await prisma.$transaction(async (tx: any) => {
       // 3a. Buat header transaksi Purchase

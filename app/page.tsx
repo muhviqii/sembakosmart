@@ -147,8 +147,14 @@ export default function DashboardPage() {
     }
 
     loadDashboard();
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        loadDashboard();
+      }
+    }, 15000);
     return () => {
       active = false;
+      clearInterval(interval);
     };
   }, [period]);
 
@@ -174,9 +180,15 @@ export default function DashboardPage() {
       {/* Header Row */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <p className="text-[10px] font-extrabold tracking-[0.14em] text-[#16845B] uppercase mb-1.5">
-            Ringkasan Toko
-          </p>
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
+            <p className="text-[10px] font-extrabold tracking-[0.14em] text-[#16845B] uppercase">
+              Ringkasan Toko
+            </p>
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#E8F7EF] text-[#16845B] text-[10px] font-bold">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#16845B] animate-pulse" />
+              Sinkron otomatis · Multi-HP
+            </span>
+          </div>
           <h1 className="text-[26px] md:text-[28px] font-extrabold tracking-tight text-[#182230] leading-tight">
             Selamat datang, {userName}
           </h1>

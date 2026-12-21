@@ -18,6 +18,9 @@ import {
   CheckCircle2,
   ArrowRight,
   ShieldCheck,
+  Clock,
+  UserCheck,
+  Ban,
 } from "lucide-react";
 
 interface UserData {
@@ -25,6 +28,7 @@ interface UserData {
   name: string;
   username: string;
   role: "ADMIN" | "KASIR";
+  status: "ACTIVE" | "PENDING" | "SUSPENDED";
   createdAt: string;
 }
 
@@ -212,6 +216,30 @@ export default function UsersPage() {
     }
   };
 
+  const handleStatusChange = async (
+    u: UserData,
+    nextStatus: "ACTIVE" | "SUSPENDED"
+  ) => {
+    const res = await fetch("/api/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: u.id, status: nextStatus }),
+    });
+    if (res.ok) {
+      showToast(
+        nextStatus === "ACTIVE"
+          ? `Akun "${u.name}" disetujui & aktif sebagai Kasir.`
+          : `Akun "${u.name}" dinonaktifkan sementara.`
+      );
+      setRefreshKey((k) => k + 1);
+    } else {
+      const err = await res.json().catch(() => ({}));
+      alert(err.error || "Gagal memperbarui status akun.");
+    }
+  };
+
+  const pendingUsers = users.filter((u) => u.status === "PENDING");
+
   const handleDeleteUser = async (u: UserData) => {
     if (!confirm(`Apakah Anda yakin ingin menghapus akun "${u.name}"?`)) return;
     const res = await fetch(`/api/users?id=${u.id}`, { method: "DELETE" });
@@ -258,6 +286,50 @@ export default function UsersPage() {
         <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-[#E8F7EF] border border-[#16845B]/20 text-xs font-bold text-[#16845B]">
           <CheckCircle2 size={16} />
           <span>{toast}</span>
+        </div>
+      )}
+
+      {/* Permintaan Akun Karyawan Baru (Menunggu Persetujuan Pemilik) */}
+      {pendingUsers.length > 0 && (
+        <div className="bg-[#FFF7ED] border border-[#FDBA74]/70 rounded-2xl p-5 space-y-3">
+          <div className="flex items-center gap-2 text-[#9A3412]">
+            <Clock size={16} />
+            <h2 className="text-sm font-extrabold">
+              Permintaan Akun Baru Menunggu Persetujuan ({pendingUsers.length})
+            </h2>
+          </div>
+          <p className="text-xs text-[#9A3412]/90">
+            Akun di bawah mendaftar mandiri dan belum dapat mengakses toko sampai Anda menyetujuinya sebagai Kasir.
+          </p>
+          <div className="space-y-2">
+            {pendingUsers.map((u) => (
+              <div
+                key={u.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-[#FED7AA]"
+              >
+                <div>
+                  <p className="text-xs font-bold text-[#182230]">{u.name}</p>
+                  <p className="text-[11px] font-mono text-[#778397]">{u.username}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleStatusChange(u, "ACTIVE")}
+                    className="h-8 px-3 rounded-lg bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <UserCheck size={13} /> Setujui Kasir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteUser(u)}
+                    className="h-8 px-3 rounded-lg border border-[#FEE2E2] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626] text-xs font-bold"
+                  >
+                    Tolak
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -455,21 +527,22 @@ export default function UsersPage() {
             <thead>
               <tr className="border-b border-[#E8EDF3] text-[11px] font-bold tracking-wider text-[#9AA4B2] uppercase">
                 <th className="px-6 py-3.5">Nama</th>
-                <th className="px-6 py-3.5">Username</th>
+                <th className="px-6 py-3.5">Email / Username</th>
                 <th className="px-6 py-3.5">Peran</th>
+                <th className="px-6 py-3.5">Status</th>
                 <th className="px-6 py-3.5 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F0F3F7] text-[13px]">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="px-6 py-10 text-center text-[#778397]">
+                  <td colSpan={5} className="px-6 py-10 text-center text-[#778397]">
                     Memuat akun pengguna...
                   </td>
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-6 py-10 text-center text-[#778397]">
+                  <td colSpan={5} className="px-6 py-10 text-center text-[#778397]">
                     Belum ada akun pengguna terdaftar.
                   </td>
                 </tr>
@@ -478,7 +551,7 @@ export default function UsersPage() {
                   <tr key={u.id} className="hover:bg-[#FAFBFD]">
                     <td className="px-6 py-3.5 font-bold text-[#182230]">{u.name}</td>
                     <td className="px-6 py-3.5 font-mono text-xs text-[#778397]">
-                      @{u.username}
+                      {u.username}
                     </td>
                     <td className="px-6 py-3.5">
                       <span
@@ -489,11 +562,48 @@ export default function UsersPage() {
                         }`}
                       >
                         {u.role === "ADMIN" && <ShieldCheck size={12} />}
-                        {u.role === "ADMIN" ? "Pemilik (ADMIN)" : "Kasir (KASIR)"}
+                        {u.role === "ADMIN" ? "Pemilik Utama (1/1)" : "Kasir (KASIR)"}
+                      </span>
+                    </td>
+                    <td className="px-6 py-3.5">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                          u.status === "ACTIVE"
+                            ? "bg-[#E8F7EF] text-[#16845B]"
+                            : u.status === "PENDING"
+                            ? "bg-[#FFF3DF] text-[#C27816]"
+                            : "bg-[#FEECEE] text-[#D6453D]"
+                        }`}
+                      >
+                        {u.status === "ACTIVE"
+                          ? "Aktif"
+                          : u.status === "PENDING"
+                          ? "Menunggu"
+                          : "Nonaktif"}
                       </span>
                     </td>
                     <td className="px-6 py-3.5">
                       <div className="flex items-center justify-center gap-2">
+                        {u.role !== "ADMIN" && u.status !== "ACTIVE" && (
+                          <button
+                            type="button"
+                            onClick={() => handleStatusChange(u, "ACTIVE")}
+                            className="w-8 h-8 rounded-lg border border-[#E8EDF3] hover:border-[#16845B] hover:text-[#16845B] text-[#637083] flex items-center justify-center"
+                            title="Aktifkan / Setujui Kasir"
+                          >
+                            <UserCheck size={14} />
+                          </button>
+                        )}
+                        {u.role !== "ADMIN" && u.status === "ACTIVE" && (
+                          <button
+                            type="button"
+                            onClick={() => handleStatusChange(u, "SUSPENDED")}
+                            className="w-8 h-8 rounded-lg border border-[#E8EDF3] hover:border-[#D18B24] hover:text-[#D18B24] text-[#637083] flex items-center justify-center"
+                            title="Nonaktifkan sementara"
+                          >
+                            <Ban size={14} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openModal(u)}
@@ -502,14 +612,16 @@ export default function UsersPage() {
                         >
                           <Pencil size={14} />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteUser(u)}
-                          className="w-8 h-8 rounded-lg border border-[#E8EDF3] hover:border-[#ED695F] hover:text-[#ED695F] text-[#637083] flex items-center justify-center"
-                          title="Hapus akun"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        {u.role !== "ADMIN" && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUser(u)}
+                            className="w-8 h-8 rounded-lg border border-[#E8EDF3] hover:border-[#ED695F] hover:text-[#ED695F] text-[#637083] flex items-center justify-center"
+                            title="Hapus akun"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -587,14 +699,19 @@ export default function UsersPage() {
                 <label className="block text-xs font-bold text-[#182230] mb-1">
                   Peran (Role)
                 </label>
-                <select
-                  value={formRole}
-                  onChange={(e) => setFormRole(e.target.value as "ADMIN" | "KASIR")}
-                  className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-white text-sm"
-                >
-                  <option value="KASIR">Kasir (KASIR)</option>
-                  <option value="ADMIN">Pemilik / Administrator (ADMIN)</option>
-                </select>
+                <div className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm font-semibold text-[#182230] flex items-center justify-between">
+                  <span>
+                    {editingUser?.role === "ADMIN"
+                      ? "Pemilik Utama (ADMIN)"
+                      : "Kasir (KASIR)"}
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E8F7EF] text-[#16845B]">
+                    Khusus 1 Pemilik
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#778397] mt-1">
+                  Sistem dikunci khusus 1 Pemilik Toko (Kang Syarif); seluruh karyawan lainnya berperan sebagai Kasir.
+                </p>
               </div>
 
               <div className="flex gap-2.5 pt-2">

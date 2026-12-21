@@ -9,12 +9,16 @@ export default function SignUpPage() {
         </div>
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-[#182230]">
-            Daftar SembakoSmart
+            Daftar Karyawan Kasir
           </h1>
           <p className="text-xs font-semibold text-[#778397] mt-1">
-            Buat akun baru menggunakan Email atau Google untuk mulai menggunakan aplikasi
+            Khusus karyawan Toko Sembako Berkah Jaya (bukan untuk pelanggan umum)
           </p>
         </div>
+      </div>
+
+      <div className="mb-4 max-w-[420px] w-full px-4 py-3 rounded-xl bg-[#FFF7ED] border border-[#FDBA74]/60 text-[11px] font-medium text-[#9A3412] text-center">
+        Akun baru yang mendaftar mandiri otomatis berstatus <strong>Menunggu Persetujuan</strong> sampai disetujui oleh Pemilik Toko (Kang Syarif).
       </div>
 
       <SignUp

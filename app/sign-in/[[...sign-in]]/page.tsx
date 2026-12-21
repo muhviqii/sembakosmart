@@ -12,7 +12,7 @@ export default function SignInPage() {
             SembakoSmart
           </h1>
           <p className="text-xs font-semibold text-[#778397] mt-1">
-            Toko Sembako Berkah Jaya · Masuk ke Akun Pemilik atau Kasir
+            Portal Internal Toko Sembako Berkah Jaya · Khusus 1 Pemilik &amp; Karyawan Kasir
           </p>
         </div>
       </div>

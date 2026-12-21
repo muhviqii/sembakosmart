@@ -136,7 +136,9 @@ export default function KasirPage() {
         const meData = resMe.ok ? await resMe.json() : null;
         if (resUsers.ok) {
           const userData = await resUsers.json();
-          const list: CashierUser[] = userData.users || [];
+          const list: CashierUser[] = (userData.users || []).filter(
+            (u: CashierUser & { status?: string }) => !u.status || u.status === "ACTIVE"
+          );
           setCashiers(list);
           if (meData?.user?.id) {
             setSelectedCashierId((prev) => prev || meData.user.id);
@@ -151,8 +153,14 @@ export default function KasirPage() {
       }
     }
     fetchInitial();
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        fetchInitial();
+      }
+    }, 20000);
     return () => {
       active = false;
+      clearInterval(interval);
     };
   }, [refreshKey]);
 
