@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { SignIn } from "@clerk/nextjs";
 
 export default function SignInPage() {
@@ -33,7 +34,19 @@ export default function SignInPage() {
         }}
       />
 
-      <p className="mt-6 text-center text-[11px] text-[#9AA4B2]">
+      <div className="mt-5 w-full max-w-[420px] bg-white border border-[#E8EDF3] rounded-2xl p-4 text-center shadow-2xs space-y-2">
+        <p className="text-xs text-[#637083]">
+          Ingin mencoba tampilan &amp; fitur SembakoSmart tanpa login akun toko?
+        </p>
+        <Link
+          href="/demo"
+          className="inline-flex items-center justify-center w-full h-10 rounded-xl bg-[#E8F7EF] hover:bg-[#D1F2E1] text-[#16845B] text-xs font-extrabold transition"
+        >
+          Buka Mode Demo Interaktif (Tanpa Login) →
+        </Link>
+      </div>
+
+      <p className="mt-5 text-center text-[11px] text-[#9AA4B2]">
         SembakoSmart V1.0 · Toko Sembako Berkah Jaya
       </p>
     </div>

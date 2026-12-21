@@ -2,7 +2,8 @@
 
 **SembakoSmart** is a full-stack Point of Sale (POS), inventory tracking, restock prediction, and sales analytics application built for **Toko Sembako Berkah Jaya** (Cikarang Selatan, Indonesia). Designed with a **Dual-UI Mobile-First & Desktop** strategy, the platform helps grocery retail owners transition from manual ledger bookkeeping to accurate, real-time digital operations across desktop browsers and Android mobile devices.
 
-**Live Production App:** [https://sembako-smart.vercel.app](https://sembako-smart.vercel.app)
+**Public Interactive Demo (No Login Required — 100% Isolated Sandbox):** [https://sembako-smart.vercel.app/demo](https://sembako-smart.vercel.app/demo)  
+**Private Client Store Portal (Owner & Staff Login Only):** [https://sembako-smart.vercel.app](https://sembako-smart.vercel.app)
 
 ---
 
