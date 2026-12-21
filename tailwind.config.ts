@@ -1,4 +1,3 @@
-// tailwind.config.ts
 import type { Config } from "tailwindcss";
 
 const config: Config = {
@@ -6,19 +5,20 @@ const config: Config = {
     extend: {
       colors: {
         brand: {
-          50: '#f0f9ff',
-          500: '#0284c7', // Ganti dengan kode hex warna utama dari Figma
-          600: '#0369a1',
-          700: '#075985',
+          50: "#e8f7ef",
+          500: "#16845b",
+          600: "#116e4b",
+          700: "#0d573b",
         },
-        surface: '#f8fafc',
+        surface: "#f6f8fb",
       },
       borderRadius: {
-        'xl': '1rem',
-        '2xl': '1.5rem',
-      }
+        xl: "1rem",
+        "2xl": "1.5rem",
+      },
     },
   },
   plugins: [],
 };
+
 export default config;

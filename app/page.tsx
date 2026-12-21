@@ -1,264 +1,555 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  DollarSign,
-  ShoppingBag,
-  Package,
-  AlertTriangle,
-  TrendingUp,
-  PlusCircle,
-  ArrowUpRight,
-  ArrowDownRight,
-  Search,
-  Bell,
-  Clock,
+  BarChart2,
+  Receipt,
+  Archive,
+  Box,
+  ArrowRight,
   ChevronRight,
 } from "lucide-react";
+import {
+  DEMO_PRODUCTS,
+  DEMO_WEEKLY_TREND,
+  formatRupiah,
+  getInitials,
+  getProductStatus,
+  inferUnit,
+} from "@/lib/demo-data";
+
+type PeriodKey = "today" | "7d" | "30d";
+
+interface LowStockItem {
+  id: string;
+  name: string;
+  stock: number;
+  minStock: number;
+  category?: { name: string } | null;
+}
+
+interface TopProductItem {
+  id: string;
+  name: string;
+  category: string;
+  soldQty: number;
+  revenue: number;
+  stock: number;
+  minStock: number;
+}
+
+interface TrendPoint {
+  day: string;
+  amount: number;
+}
+
+interface DashboardData {
+  totalSales: number;
+  transactionCount: number;
+  criticalStockCount: number;
+  totalProducts: number;
+  categoryCount: number;
+  lowStockProducts: LowStockItem[];
+  salesTrend: TrendPoint[];
+  topProducts: TopProductItem[];
+}
+
+const DEMO_DASHBOARD: Record<PeriodKey, DashboardData> = {
+  today: {
+    totalSales: 2845000,
+    transactionCount: 38,
+    criticalStockCount: 2,
+    totalProducts: 124,
+    categoryCount: 6,
+    lowStockProducts: DEMO_PRODUCTS.filter((p) => p.stock <= p.minStock).map((p) => ({
+      id: p.id,
+      name: p.name,
+      stock: p.stock,
+      minStock: p.minStock,
+      category: { name: p.categoryName },
+    })),
+    salesTrend: DEMO_WEEKLY_TREND,
+    topProducts: [
+      { id: "demo-brs-001", name: "Beras Ramos Premium", category: "Beras", soldQty: 42, revenue: 630000, stock: 48, minStock: 10 },
+      { id: "demo-myk-012", name: "Minyak Goreng Kita 1L", category: "Minyak", soldQty: 37, revenue: 647500, stock: 8, minStock: 10 },
+      { id: "demo-gul-008", name: "Gula Pasir Gulaku", category: "Gula", soldQty: 31, revenue: 558000, stock: 5, minStock: 10 },
+      { id: "demo-tlr-003", name: "Telur Ayam Negeri", category: "Protein", soldQty: 28, revenue: 812000, stock: 32, minStock: 10 },
+    ],
+  },
+  "7d": {
+    totalSales: 14820000,
+    transactionCount: 214,
+    criticalStockCount: 2,
+    totalProducts: 124,
+    categoryCount: 6,
+    lowStockProducts: DEMO_PRODUCTS.filter((p) => p.stock <= p.minStock).map((p) => ({
+      id: p.id,
+      name: p.name,
+      stock: p.stock,
+      minStock: p.minStock,
+      category: { name: p.categoryName },
+    })),
+    salesTrend: DEMO_WEEKLY_TREND,
+    topProducts: [
+      { id: "demo-brs-001", name: "Beras Ramos Premium", category: "Beras", soldQty: 210, revenue: 3150000, stock: 48, minStock: 10 },
+      { id: "demo-myk-012", name: "Minyak Goreng Kita 1L", category: "Minyak", soldQty: 185, revenue: 3237500, stock: 8, minStock: 10 },
+      { id: "demo-gul-008", name: "Gula Pasir Gulaku", category: "Gula", soldQty: 142, revenue: 2556000, stock: 5, minStock: 10 },
+      { id: "demo-tlr-003", name: "Telur Ayam Negeri", category: "Protein", soldQty: 138, revenue: 4002000, stock: 32, minStock: 10 },
+    ],
+  },
+  "30d": {
+    totalSales: 58450000,
+    transactionCount: 872,
+    criticalStockCount: 2,
+    totalProducts: 124,
+    categoryCount: 6,
+    lowStockProducts: DEMO_PRODUCTS.filter((p) => p.stock <= p.minStock).map((p) => ({
+      id: p.id,
+      name: p.name,
+      stock: p.stock,
+      minStock: p.minStock,
+      category: { name: p.categoryName },
+    })),
+    salesTrend: DEMO_WEEKLY_TREND,
+    topProducts: [
+      { id: "demo-brs-001", name: "Beras Ramos Premium", category: "Beras", soldQty: 840, revenue: 12600000, stock: 48, minStock: 10 },
+      { id: "demo-myk-012", name: "Minyak Goreng Kita 1L", category: "Minyak", soldQty: 720, revenue: 12600000, stock: 8, minStock: 10 },
+      { id: "demo-gul-008", name: "Gula Pasir Gulaku", category: "Gula", soldQty: 615, revenue: 11070000, stock: 5, minStock: 10 },
+      { id: "demo-tlr-003", name: "Telur Ayam Negeri", category: "Protein", soldQty: 540, revenue: 15660000, stock: 32, minStock: 10 },
+    ],
+  },
+};
 
 export default function DashboardPage() {
-  // Ringkasan statistik utama toko
-  const stats = [
-    {
-      title: "Penjualan Hari Ini",
-      value: "Rp 1.450.000",
-      change: "+12.5%",
-      isPositive: true,
-      icon: DollarSign,
-      lightBg: "bg-blue-50 text-blue-600",
-    },
-    {
-      title: "Total Transaksi",
-      value: "28 Transaksi",
-      change: "+8.2%",
-      isPositive: true,
-      icon: ShoppingBag,
-      lightBg: "bg-emerald-50 text-emerald-600",
-    },
-    {
-      title: "Total Item Produk",
-      value: "142 Produk",
-      change: "4 Kategori",
-      isPositive: true,
-      icon: Package,
-      lightBg: "bg-violet-50 text-violet-600",
-    },
-    {
-      title: "Stok Perlu Restock",
-      value: "5 Produk",
-      change: "Perlu Perhatian",
-      isPositive: false,
-      icon: AlertTriangle,
-      lightBg: "bg-amber-50 text-amber-600",
-    },
-  ];
+  const [period, setPeriod] = useState<PeriodKey>("today");
+  const [data, setData] = useState<DashboardData>(DEMO_DASHBOARD.today);
+  const [isDemo, setIsDemo] = useState(false);
+  const [activeBarIndex, setActiveBarIndex] = useState<number>(1);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadDashboard() {
+      try {
+        const res = await fetch(`/api/dashboard?period=${period}`);
+        if (!res.ok) throw new Error("API unavailable");
+        const json = await res.json();
+        if (!active) return;
+
+        // Jika database sudah punya produk, gunakan data live DB
+        if (typeof json.totalProducts === "number" && json.totalProducts > 0) {
+          setData({
+            totalSales: json.totalSales || 0,
+            transactionCount: json.transactionCount || 0,
+            criticalStockCount: json.criticalStockCount || 0,
+            totalProducts: json.totalProducts || 0,
+            categoryCount: json.categoryCount || 0,
+            lowStockProducts: json.lowStockProducts || [],
+            salesTrend:
+              Array.isArray(json.salesTrend) && json.salesTrend.length > 0
+                ? json.salesTrend
+                : DEMO_WEEKLY_TREND,
+            topProducts: json.topProducts || [],
+          });
+          setIsDemo(false);
+        } else {
+          setData(DEMO_DASHBOARD[period]);
+          setIsDemo(true);
+        }
+      } catch {
+        if (!active) return;
+        setData(DEMO_DASHBOARD[period]);
+        setIsDemo(true);
+      }
+    }
+
+    loadDashboard();
+    return () => {
+      active = false;
+    };
+  }, [period]);
+
+  const weeklyTotal = useMemo(
+    () => data.salesTrend.reduce((sum, item) => sum + item.amount, 0),
+    [data.salesTrend]
+  );
+
+  const maxTrend = useMemo(
+    () => Math.max(1, ...data.salesTrend.map((d) => d.amount)),
+    [data.salesTrend]
+  );
+
+  const formatCompactJt = (val: number) => {
+    if (val >= 1_000_000) {
+      return `Rp ${(val / 1_000_000).toFixed(2).replace(".", ",")} jt`;
+    }
+    return formatRupiah(val);
+  };
 
   return (
-    <div className="min-h-screen bg-slate-50 p-4 md:p-8 pb-24 md:pb-8">
-      {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+    <div className="space-y-6">
+      {/* Header Row */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-800">Dashboard Toko Sembako</h1>
-          <p className="text-slate-500 text-sm mt-1">
-            Pantau ringkasan penjualan, pergerakan stok, dan rekomendasi restock barang.
+          <p className="text-[10px] font-extrabold tracking-[0.14em] text-[#16845B] uppercase mb-1.5">
+            Ringkasan Toko
+          </p>
+          <h1 className="text-[26px] md:text-[28px] font-extrabold tracking-tight text-[#182230] leading-tight">
+            Selamat pagi, Pak Syarif
+          </h1>
+          <p className="text-[13px] text-[#778397] mt-1">
+            Berikut kondisi Toko Berkah Jaya hari ini.
+            {isDemo && (
+              <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF3DF] text-[#B87316]">
+                Data Demonstrasi
+              </span>
+            )}
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="relative flex-1 md:w-64">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-            <input
-              type="text"
-              placeholder="Cari produk / transaksi..."
-              className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
-            />
-          </div>
-          <button className="p-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-100 transition relative">
-            <Bell size={18} />
-            <span className="absolute top-2 right-2 w-2 h-2 bg-rose-500 rounded-full"></span>
-          </button>
+        {/* Period Switcher */}
+        <div className="inline-flex items-center p-1 bg-white border border-[#E8EDF3] rounded-xl shadow-2xs self-start md:self-auto">
+          {(
+            [
+              { key: "today", label: "Hari ini" },
+              { key: "7d", label: "7 hari" },
+              { key: "30d", label: "30 hari" },
+            ] as { key: PeriodKey; label: string }[]
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setPeriod(tab.key)}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                period === tab.key
+                  ? "bg-[#16845B] text-white shadow-xs"
+                  : "text-[#778397] hover:text-[#182230]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Grid Kartu Statistik */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        {stats.map((item, index) => {
-          const Icon = item.icon;
-          return (
-            <div
-              key={index}
-              className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition"
-            >
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-slate-500 text-xs font-medium">{item.title}</span>
-                <div className={`p-2.5 rounded-xl ${item.lightBg}`}>
-                  <Icon size={20} />
-                </div>
-              </div>
-              <div className="text-2xl font-bold text-slate-800 mb-2">{item.value}</div>
-              <div className="flex items-center gap-1 text-xs">
-                {item.isPositive ? (
-                  <span className="flex items-center text-emerald-600 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded">
-                    <ArrowUpRight size={14} /> {item.change}
-                  </span>
-                ) : (
-                  <span className="flex items-center text-amber-600 font-semibold bg-amber-50 px-1.5 py-0.5 rounded">
-                    <ArrowDownRight size={14} /> {item.change}
-                  </span>
-                )}
-                <span className="text-slate-400">vs hari kemarin</span>
-              </div>
+      {/* 4 Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {/* Total Penjualan */}
+        <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs">
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
+              Total Penjualan
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-[#E8F7EF] text-[#16845B] flex items-center justify-center shrink-0">
+              <BarChart2 size={18} />
             </div>
-          );
-        })}
+          </div>
+          <div className="mt-3 text-[24px] font-extrabold tracking-tight text-[#182230]">
+            {formatRupiah(data.totalSales)}
+          </div>
+          <p className="mt-2 text-xs font-semibold text-[#16845B]">
+            +12,5% dari periode sebelumnya
+          </p>
+        </div>
+
+        {/* Transaksi */}
+        <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs">
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
+              Transaksi
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-[#EAF1FF] text-[#477CCE] flex items-center justify-center shrink-0">
+              <Receipt size={18} />
+            </div>
+          </div>
+          <div className="mt-3 text-[24px] font-extrabold tracking-tight text-[#182230]">
+            {data.transactionCount}
+          </div>
+          <p className="mt-2 text-xs font-semibold text-[#16845B]">
+            Tercatat di sistem POS
+          </p>
+        </div>
+
+        {/* Stok Kritis */}
+        <Link
+          href="/manajemen-stok"
+          className="bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs hover:border-[#ED695F]/50 transition block"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
+              Stok Kritis
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-[#FEECEE] text-[#ED695F] flex items-center justify-center shrink-0">
+              <Archive size={18} />
+            </div>
+          </div>
+          <div className="mt-3 text-[24px] font-extrabold tracking-tight text-[#182230]">
+            {data.criticalStockCount}
+          </div>
+          <p className="mt-2 text-xs font-semibold text-[#D6453D]">
+            Perlu segera ditangani
+          </p>
+        </Link>
+
+        {/* Produk Aktif */}
+        <Link
+          href="/produk"
+          className="bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs hover:border-[#8C62CF]/50 transition block"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
+              Produk Aktif
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-[#F2EAFF] text-[#8C62CF] flex items-center justify-center shrink-0">
+              <Box size={18} />
+            </div>
+          </div>
+          <div className="mt-3 text-[24px] font-extrabold tracking-tight text-[#182230]">
+            {data.totalProducts}
+          </div>
+          <p className="mt-2 text-xs font-medium text-[#778397]">
+            {data.categoryCount} kategori produk
+          </p>
+        </Link>
       </div>
 
-      {/* Main Grid: Pintasan Aksi Cepat & Widget Stok Kritis */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-        {/* Tombol Pintasan Aksi Kasir */}
-        <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
-          <div className="flex items-center justify-between mb-6">
+      {/* Main Content Grid: Tren Penjualan (1.5fr) & Peringatan Stok (1fr) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Tren Penjualan */}
+        <div className="lg:col-span-7 xl:col-span-8 bg-white p-6 rounded-2xl border border-[#E8EDF3] shadow-2xs">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="text-base font-bold text-slate-800">Aksi Cepat Kasir</h2>
-              <p className="text-xs text-slate-500">Pintasan transaksi dan restock barang</p>
+              <h2 className="text-[15px] font-bold text-[#182230]">Tren penjualan</h2>
+              <p className="text-xs text-[#778397] mt-0.5">Performa 7 hari terakhir</p>
             </div>
-            <span className="text-xs bg-blue-50 text-blue-600 px-3 py-1 rounded-full font-medium flex items-center gap-1">
-              <Clock size={12} /> Hari Ini
+            <Link
+              href="/laporan"
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#16845B] hover:underline shrink-0"
+            >
+              Lihat laporan <ArrowRight size={14} />
+            </Link>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <span className="text-2xl font-extrabold tracking-tight text-[#182230]">
+              {formatCompactJt(weeklyTotal)}
+            </span>
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#E8F7EF] text-[#16845B]">
+              +9,8% minggu ini
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-            <Link
-              href="/kasir"
-              className="flex flex-col items-center justify-center p-5 rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 text-white shadow-md hover:opacity-95 transition text-center group"
-            >
-              <div className="p-3 bg-white/20 rounded-xl mb-3 group-hover:scale-110 transition">
-                <ShoppingBag size={24} />
-              </div>
-              <span className="font-semibold text-sm">Buka Kasir / POS</span>
-              <span className="text-xs text-blue-100 mt-1">Transaksi penjualan</span>
-            </Link>
-
-            <Link
-              href="/stok"
-              className="flex flex-col items-center justify-center p-5 rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-md hover:opacity-95 transition text-center group"
-            >
-              <div className="p-3 bg-white/20 rounded-xl mb-3 group-hover:scale-110 transition">
-                <PlusCircle size={24} />
-              </div>
-              <span className="font-semibold text-sm">Restock Barang</span>
-              <span className="text-xs text-emerald-100 mt-1">Input barang masuk</span>
-            </Link>
-
-            <Link
-              href="/laporan"
-              className="flex flex-col items-center justify-center p-5 rounded-2xl bg-gradient-to-br from-violet-500 to-violet-600 text-white shadow-md hover:opacity-95 transition text-center group"
-            >
-              <div className="p-3 bg-white/20 rounded-xl mb-3 group-hover:scale-110 transition">
-                <TrendingUp size={24} />
-              </div>
-              <span className="font-semibold text-sm">Laporan Sales</span>
-              <span className="text-xs text-violet-100 mt-1">Analisis riwayat toko</span>
-            </Link>
-          </div>
-
-          {/* Banner Peringatan Stok */}
-          <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200/60 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-amber-100 text-amber-700 rounded-lg">
-                <AlertTriangle size={20} />
-              </div>
-              <div>
-                <p className="text-xs font-semibold text-slate-800">5 Produk Menjelang Habis</p>
-                <p className="text-xs text-slate-500">Minyak Goreng & Gula Pasir berada di bawah batas aman.</p>
-              </div>
+          {/* Bar Chart */}
+          <div className="mt-6">
+            <div className="h-[190px] flex items-end justify-between gap-2 sm:gap-4 pt-4 pb-2 border-b border-[#E8EDF3]">
+              {data.salesTrend.map((point, idx) => {
+                const heightPct = Math.max(12, Math.round((point.amount / maxTrend) * 100));
+                const isSelected = idx === activeBarIndex;
+                return (
+                  <button
+                    key={`${point.day}-${idx}`}
+                    type="button"
+                    onClick={() => setActiveBarIndex(idx)}
+                    className="flex-1 h-full flex flex-col items-center justify-end gap-2 group"
+                    title={`${point.day}: ${formatRupiah(point.amount)}`}
+                  >
+                    <span className="text-[10px] font-semibold text-[#778397] opacity-0 group-hover:opacity-100 transition">
+                      {formatCompactJt(point.amount)}
+                    </span>
+                    <div className="w-full max-w-[30px] h-[135px] flex items-end">
+                      <div
+                        style={{ height: `${heightPct}%` }}
+                        className={`w-full rounded-t-md transition-all ${
+                          isSelected
+                            ? "bg-[#16845B]"
+                            : "bg-[#239C6D]/80 group-hover:bg-[#16845B]"
+                        }`}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-            <Link href="/stok" className="text-xs font-semibold text-blue-600 hover:underline flex items-center gap-1 shrink-0">
-              Cek Detail <ChevronRight size={14} />
-            </Link>
+            <div className="flex items-center justify-between gap-2 sm:gap-4 mt-2.5">
+              {data.salesTrend.map((point, idx) => {
+                const isSelected = idx === activeBarIndex;
+                return (
+                  <div key={`${point.day}-lbl-${idx}`} className="flex-1 text-center">
+                    <span
+                      className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold ${
+                        isSelected
+                          ? "bg-[#1D4ED8] text-white"
+                          : "text-[#778397]"
+                      }`}
+                    >
+                      {point.day}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        {/* Widget Stok Kritis */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base font-bold text-slate-800">Stok Kritis</h2>
-            <Link href="/stok" className="text-xs text-blue-600 hover:underline font-medium">Lihat Semua</Link>
+        {/* Peringatan Stok */}
+        <div className="lg:col-span-5 xl:col-span-4 bg-white p-6 rounded-2xl border border-[#E8EDF3] shadow-2xs flex flex-col">
+          <div className="flex items-start justify-between gap-3 mb-4">
+            <div>
+              <h2 className="text-[15px] font-bold text-[#182230]">Peringatan stok</h2>
+              <p className="text-xs text-[#778397] mt-0.5">Produk perlu perhatian</p>
+            </div>
+            <Link
+              href="/manajemen-stok"
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#16845B] hover:underline shrink-0"
+            >
+              Lihat semua <ArrowRight size={14} />
+            </Link>
           </div>
 
-          <div className="space-y-3">
-            {[
-              { name: "Minyak Goreng Kita 1L", category: "Minyak", stock: 3, unit: "Pouch", status: "Kritis" },
-              { name: "Gula Pasir Gulaku 1kg", category: "Bahan Pokok", stock: 5, unit: "Kg", status: "Kritis" },
-              { name: "Beras Pandan Wangi 5kg", category: "Beras", stock: 8, unit: "Karung", status: "Perlu Restock" },
-              { name: "Telur Ayam Negeri", category: "Bahan Pokok", stock: 12, unit: "Kg", status: "Perlu Restock" },
-            ].map((prod, idx) => (
-              <div key={idx} className="flex items-center justify-between p-3 rounded-xl border border-slate-100 hover:bg-slate-50 transition">
-                <div>
-                  <p className="text-sm font-semibold text-slate-800">{prod.name}</p>
-                  <p className="text-xs text-slate-400">{prod.category}</p>
-                </div>
-                <div className="text-right">
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
-                    prod.status === 'Kritis' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
-                  }`}>
-                    Sisa {prod.stock} {prod.unit}
-                  </span>
-                </div>
+          <div className="space-y-3 flex-1">
+            {data.lowStockProducts.length === 0 ? (
+              <div className="py-10 text-center text-xs text-[#778397]">
+                Semua produk berada di atas batas minimum stok.
               </div>
-            ))}
+            ) : (
+              data.lowStockProducts.slice(0, 4).map((prod) => {
+                const status = getProductStatus(prod.stock, prod.minStock);
+                const isCritical = status === "Kritis";
+                const unit = inferUnit(prod.name, prod.category?.name);
+                return (
+                  <Link
+                    key={prod.id}
+                    href="/pembelian"
+                    className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FAFBFD] border border-[#EDF1F6] hover:border-[#16845B]/40 transition"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                          isCritical
+                            ? "bg-[#FEECEE] text-[#D6453D]"
+                            : "bg-[#FFF3DF] text-[#C27816]"
+                        }`}
+                      >
+                        {getInitials(prod.name)}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-bold text-[#182230] truncate">
+                          {prod.name}
+                        </p>
+                        <p className="text-[11px] text-[#778397] mt-0.5">
+                          Tersisa {prod.stock} {unit}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                          isCritical
+                            ? "bg-[#FEECEE] text-[#D6453D]"
+                            : "bg-[#FFF3DF] text-[#C27816]"
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            isCritical ? "bg-[#ED695F]" : "bg-[#D18B24]"
+                          }`}
+                        />
+                        {status}
+                      </span>
+                      <ChevronRight size={14} className="text-[#9AA4B2]" />
+                    </div>
+                  </Link>
+                );
+              })
+            )}
           </div>
         </div>
       </div>
 
-      {/* Tabel Transaksi Terakhir */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+      {/* Produk Terlaris */}
+      <div className="bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs overflow-hidden">
+        <div className="px-6 py-5 border-b border-[#E8EDF3] flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-slate-800">Transaksi Terbaru</h2>
-            <p className="text-xs text-slate-500">Daftar transaksi kasir yang baru saja diproses</p>
+            <h2 className="text-[15px] font-bold text-[#182230]">Produk terlaris</h2>
+            <p className="text-xs text-[#778397] mt-0.5">
+              Berdasarkan jumlah penjualan pada periode terpilih
+            </p>
           </div>
-          <Link href="/laporan" className="text-xs text-blue-600 font-medium hover:underline flex items-center gap-1">
-            Lihat Laporan <ChevronRight size={14} />
+          <Link
+            href="/produk"
+            className="inline-flex items-center gap-1 text-xs font-bold text-[#16845B] hover:underline shrink-0"
+          >
+            Lihat produk <ArrowRight size={14} />
           </Link>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500">
-              <tr>
-                <th className="p-4">No. Nota</th>
-                <th className="p-4">Waktu</th>
-                <th className="p-4">Kasir</th>
-                <th className="p-4">Total Item</th>
-                <th className="p-4">Total Bayar</th>
-                <th className="p-4">Metode</th>
-                <th className="p-4 text-center">Status</th>
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[#E8EDF3] text-[11px] font-bold tracking-wider text-[#9AA4B2] uppercase">
+                <th className="px-6 py-3.5">Produk</th>
+                <th className="px-6 py-3.5">Kategori</th>
+                <th className="px-6 py-3.5">Terjual</th>
+                <th className="px-6 py-3.5">Pendapatan</th>
+                <th className="px-6 py-3.5">Stok</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {[
-                { id: "TRX-20261012-001", time: "14:32 WIB", user: "Admin", items: "3 Jenis", total: "Rp 85.000", method: "Tunai", status: "Selesai" },
-                { id: "TRX-20261012-002", time: "14:15 WIB", user: "Admin", items: "1 Jenis", total: "Rp 120.000", method: "QRIS", status: "Selesai" },
-                { id: "TRX-20261012-003", time: "13:50 WIB", user: "Admin", items: "5 Jenis", total: "Rp 210.000", method: "Tunai", status: "Selesai" },
-              ].map((trx, i) => (
-                <tr key={i} className="hover:bg-slate-50/80 transition">
-                  <td className="p-4 font-semibold text-slate-800">{trx.id}</td>
-                  <td className="p-4 text-xs text-slate-500">{trx.time}</td>
-                  <td className="p-4 text-xs text-slate-700">{trx.user}</td>
-                  <td className="p-4 text-xs">{trx.items}</td>
-                  <td className="p-4 font-bold text-slate-800">{trx.total}</td>
-                  <td className="p-4 text-xs">
-                    <span className="px-2 py-1 bg-slate-100 rounded-md text-slate-600 font-medium">{trx.method}</span>
-                  </td>
-                  <td className="p-4 text-center">
-                    <span className="px-2.5 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-semibold">
-                      {trx.status}
-                    </span>
+            <tbody className="divide-y divide-[#F0F3F7] text-[13px]">
+              {data.topProducts.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-6 py-8 text-center text-[#778397]">
+                    Belum ada transaksi pada periode ini.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                data.topProducts.map((item, idx) => {
+                  const status = getProductStatus(item.stock, item.minStock);
+                  const unit = inferUnit(item.name, item.category);
+                  return (
+                    <tr key={item.id} className="hover:bg-[#FAFBFD] transition">
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <span className="w-7 h-7 rounded-lg bg-[#F1F5F9] text-[#64748B] text-xs font-bold flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="font-bold text-[#182230]">{item.name}</span>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 text-[#778397]">{item.category}</td>
+                      <td className="px-6 py-4 font-semibold text-[#182230]">
+                        {item.soldQty} {unit}
+                      </td>
+                      <td className="px-6 py-4 font-bold text-[#182230]">
+                        {formatRupiah(item.revenue)}
+                      </td>
+                      <td className="px-6 py-4">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                            status === "Aman"
+                              ? "bg-[#E8F7EF] text-[#16845B]"
+                              : status === "Menipis"
+                              ? "bg-[#FFF3DF] text-[#C27816]"
+                              : "bg-[#FEECEE] text-[#D6453D]"
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              status === "Aman"
+                                ? "bg-[#16845B]"
+                                : status === "Menipis"
+                                ? "bg-[#D18B24]"
+                                : "bg-[#ED695F]"
+                            }`}
+                          />
+                          {status}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

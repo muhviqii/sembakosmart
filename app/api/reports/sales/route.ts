@@ -14,10 +14,28 @@ export async function GET(request: Request) {
     if (startDateParam || endDateParam) {
       whereClause.createdAt = {};
       if (startDateParam) {
-        whereClause.createdAt.gte = new Date(startDateParam);
+        const start = new Date(startDateParam);
+        if (Number.isNaN(start.getTime())) {
+          return NextResponse.json(
+            { error: "Format startDate tidak valid" },
+            { status: 400 }
+          );
+        }
+        whereClause.createdAt.gte = start;
       }
       if (endDateParam) {
-        whereClause.createdAt.lte = new Date(endDateParam);
+        const end = new Date(endDateParam);
+        if (Number.isNaN(end.getTime())) {
+          return NextResponse.json(
+            { error: "Format endDate tidak valid" },
+            { status: 400 }
+          );
+        }
+        // Jika format tanggal saja (YYYY-MM-DD), sertakan seluruh hari hingga 23:59:59.999
+        if (/^\d{4}-\d{2}-\d{2}$/.test(endDateParam)) {
+          end.setUTCHours(23, 59, 59, 999);
+        }
+        whereClause.createdAt.lte = end;
       }
     }
 

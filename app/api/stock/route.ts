@@ -3,19 +3,22 @@ import { prisma } from "@/lib/prisma";
 
 export async function GET() {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const db = prisma as any;
+    const [products, movements] = await Promise.all([
+      prisma.product.findMany({
+        include: { category: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.stockMovement.findMany({
+        include: {
+          product: { select: { name: true } },
+          user: { select: { name: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      }),
+    ]);
 
-    const products = await db.product.findMany({
-      include: {
-        category: true,
-      },
-      orderBy: {
-        name: "asc",
-      },
-    });
-
-    return NextResponse.json({ products });
+    return NextResponse.json({ products, movements });
   } catch (error) {
     console.error("Gagal memuat stok produk:", error);
     return NextResponse.json(
@@ -28,33 +31,58 @@ export async function GET() {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
-    const { productId, newStock, minStock } = body;
+    const { productId, newStock, minStock, reason, type } = body;
 
-    if (!productId || typeof newStock !== "number") {
+    if (!productId || typeof newStock !== "number" || newStock < 0) {
       return NextResponse.json(
-        { error: "ID produk dan jumlah stok baru wajib diisi" },
+        { error: "ID produk dan jumlah stok baru yang valid wajib diisi" },
         { status: 400 }
       );
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const updateData: any = {
-      stock: newStock,
-    };
+    const existing = await prisma.product.findUnique({
+      where: { id: productId },
+    });
 
-    if (typeof minStock === "number") {
-      updateData.minStock = minStock;
+    if (!existing) {
+      return NextResponse.json(
+        { error: "Produk tidak ditemukan" },
+        { status: 404 }
+      );
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const db = prisma as any;
+    const diff = newStock - existing.stock;
+    const movementType =
+      type || (diff > 0 ? "IN" : diff < 0 ? "OUT" : "ADJUSTMENT");
 
-    const updatedProduct = await db.product.update({
-      where: { id: productId },
-      data: updateData,
-      include: {
-        category: true,
-      },
+    const updatedProduct = await prisma.$transaction(async (tx) => {
+      const product = await tx.product.update({
+        where: { id: productId },
+        data: {
+          stock: newStock,
+          ...(typeof minStock === "number" ? { minStock } : {}),
+        },
+        include: { category: true },
+      });
+
+      if (diff !== 0 || reason) {
+        await tx.stockMovement.create({
+          data: {
+            productId,
+            type: String(movementType),
+            quantity: Math.abs(diff),
+            reason:
+              reason ||
+              (diff > 0
+                ? "Penambahan stok manual"
+                : diff < 0
+                ? "Pengurangan stok manual"
+                : "Stok opname"),
+          },
+        });
+      }
+
+      return product;
     });
 
     return NextResponse.json({ product: updatedProduct });

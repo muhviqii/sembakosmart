@@ -1,360 +1,754 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Search,
-  ShoppingCart,
   Plus,
   Minus,
   Trash2,
+  ArrowRight,
   Banknote,
   QrCode,
   CreditCard,
   CheckCircle2,
-  Package,
-  Receipt,
+  Printer,
+  X,
+  ShoppingCart,
 } from "lucide-react";
+import {
+  DEMO_PRODUCTS,
+  formatRupiah,
+  getInitials,
+  getProductStatus,
+  inferUnit,
+} from "@/lib/demo-data";
 
-// Tipe Metode Pembayaran
-type PaymentMethod = "cash" | "qris" | "debit";
+type PaymentMethod = "CASH" | "QRIS" | "DEBIT";
 
-// Opsi Metode Pembayaran dengan Tipe Ketat
-const PAYMENT_METHODS: { key: PaymentMethod; label: string; icon: React.ElementType }[] = [
-  { key: "cash", label: "Tunai", icon: Banknote },
-  { key: "qris", label: "QRIS", icon: QrCode },
-  { key: "debit", label: "Debit", icon: CreditCard },
-];
-
-// Mock Data Produk Toko Sembako
-const PRODUCTS = [
-  { id: "P1", name: "Beras Pandan Wangi 5kg", category: "Beras", price: 78000, stock: 15, unit: "Karung" },
-  { id: "P2", name: "Minyak Goreng Kita 1L", category: "Minyak", price: 16500, stock: 3, unit: "Pouch" },
-  { id: "P3", name: "Gula Pasir Gulaku 1kg", category: "Bahan Pokok", price: 17500, stock: 5, unit: "Kg" },
-  { id: "P4", name: "Telur Ayam Negeri 1kg", category: "Bahan Pokok", price: 28000, stock: 12, unit: "Kg" },
-  { id: "P5", name: "Tepung Terigu Segitiga Biru 1kg", category: "Bahan Pokok", price: 12500, stock: 20, unit: "Bungkus" },
-  { id: "P6", name: "Kecap Manis Bango 520ml", category: "Bumbu", price: 24000, stock: 8, unit: "Pouch" },
-  { id: "P7", name: "Mie Instant Indomie Goreng", category: "Makanan", price: 3100, stock: 120, unit: "Pcs" },
-  { id: "P8", name: "Susu Kental Manis Frisian Flag", category: "Minuman", price: 12000, stock: 18, unit: "Kaleng" },
-];
-
-const CATEGORIES = ["Semua", "Beras", "Minyak", "Bahan Pokok", "Bumbu", "Makanan", "Minuman"];
-
-interface CartItem {
+interface ProductItem {
   id: string;
   name: string;
-  price: number;
-  qty: number;
+  sku?: string | null;
+  barcode?: string | null;
+  categoryName: string;
+  sellPrice: number;
   stock: number;
+  minStock: number;
+  unit: string;
 }
 
+interface CartItem {
+  productId: string;
+  name: string;
+  price: number;
+  quantity: number;
+  stock: number;
+  unit: string;
+}
+
+interface ReceiptData {
+  invoiceNumber: string;
+  items: CartItem[];
+  subtotal: number;
+  discount: number;
+  totalAmount: number;
+  paidAmount: number;
+  changeAmount: number;
+  paymentMethod: PaymentMethod;
+  createdAt: string;
+}
+
+const PAYMENT_OPTIONS: { key: PaymentMethod; label: string; icon: React.ElementType }[] = [
+  { key: "CASH", label: "Tunai", icon: Banknote },
+  { key: "QRIS", label: "QRIS", icon: QrCode },
+  { key: "DEBIT", label: "Debit", icon: CreditCard },
+];
+
 export default function KasirPage() {
+  const [products, setProducts] = useState<ProductItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [isDemo, setIsDemo] = useState(false);
+
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Semua");
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
-  const [cashAmount, setCashAmount] = useState<string>("");
-  const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
+  const [discount, setDiscount] = useState<number>(0);
 
-  // Filter Produk berdasarkan Search & Kategori
+  // Payment modal state
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
+  const [paidInput, setPaidInput] = useState<string>("");
+  const [submitting, setSubmitting] = useState(false);
+  const [receipt, setReceipt] = useState<ReceiptData | null>(null);
+  const [previewInvoice] = useState(() => `TRX-${Math.floor(1000 + Math.random() * 9000)}`);
+
+  useEffect(() => {
+    let active = true;
+    async function fetchProducts() {
+      try {
+        const res = await fetch("/api/products");
+        if (!res.ok) throw new Error("API error");
+        const raw = await res.json();
+        if (!active) return;
+        if (Array.isArray(raw) && raw.length > 0) {
+          const mapped: ProductItem[] = raw.map(
+            (p: {
+              id: string;
+              name: string;
+              sku?: string | null;
+              barcode?: string | null;
+              sellPrice: number;
+              stock: number;
+              minStock?: number;
+              category?: { name: string } | null;
+            }) => ({
+              id: p.id,
+              name: p.name,
+              sku: p.sku || null,
+              barcode: p.barcode || null,
+              categoryName: p.category?.name || "Umum",
+              sellPrice: Number(p.sellPrice || 0),
+              stock: Number(p.stock || 0),
+              minStock: Number(p.minStock || 5),
+              unit: inferUnit(p.name, p.category?.name),
+            })
+          );
+          setProducts(mapped);
+          setIsDemo(false);
+        } else {
+          setProducts(
+            DEMO_PRODUCTS.map((p) => ({
+              id: p.id,
+              name: p.name,
+              sku: p.sku,
+              barcode: p.barcode,
+              categoryName: p.categoryName,
+              sellPrice: p.sellPrice,
+              stock: p.stock,
+              minStock: p.minStock,
+              unit: p.unit,
+            }))
+          );
+          setIsDemo(true);
+        }
+      } catch {
+        if (!active) return;
+        setProducts(
+          DEMO_PRODUCTS.map((p) => ({
+            id: p.id,
+            name: p.name,
+            sku: p.sku,
+            barcode: p.barcode,
+            categoryName: p.categoryName,
+            sellPrice: p.sellPrice,
+            stock: p.stock,
+            minStock: p.minStock,
+            unit: p.unit,
+          }))
+        );
+        setIsDemo(true);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    fetchProducts();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const categories = useMemo(() => {
+    const unique = Array.from(new Set(products.map((p) => p.categoryName)));
+    return ["Semua", ...unique];
+  }, [products]);
+
   const filteredProducts = useMemo(() => {
-    return PRODUCTS.filter((prod) => {
-      const matchSearch = prod.name.toLowerCase().includes(search.toLowerCase()) || prod.id.toLowerCase().includes(search.toLowerCase());
-      const matchCategory = selectedCategory === "Semua" || prod.category === selectedCategory;
-      return matchSearch && matchCategory;
+    const q = search.trim().toLowerCase();
+    return products.filter((prod) => {
+      const matchSearch =
+        !q ||
+        prod.name.toLowerCase().includes(q) ||
+        (prod.sku || "").toLowerCase().includes(q) ||
+        (prod.barcode || "").toLowerCase().includes(q);
+      const matchCat =
+        selectedCategory === "Semua" || prod.categoryName === selectedCategory;
+      return matchSearch && matchCat;
     });
-  }, [search, selectedCategory]);
+  }, [products, search, selectedCategory]);
 
-  // Handler Keranjang
-  const addToCart = (product: typeof PRODUCTS[0]) => {
-    setCart((prevCart) => {
-      const existing = prevCart.find((item) => item.id === product.id);
+  const addToCart = (prod: ProductItem) => {
+    if (prod.stock <= 0) return;
+    setCart((prev) => {
+      const existing = prev.find((item) => item.productId === prod.id);
       if (existing) {
-        if (existing.qty >= product.stock) return prevCart;
-        return prevCart.map((item) =>
-          item.id === product.id ? { ...item, qty: item.qty + 1 } : item
+        if (existing.quantity >= prod.stock) return prev;
+        return prev.map((item) =>
+          item.productId === prod.id
+            ? { ...item, quantity: item.quantity + 1 }
+            : item
         );
       }
-      return [...prevCart, { id: product.id, name: product.name, price: product.price, qty: 1, stock: product.stock }];
+      return [
+        ...prev,
+        {
+          productId: prod.id,
+          name: prod.name,
+          price: prod.sellPrice,
+          quantity: 1,
+          stock: prod.stock,
+          unit: prod.unit,
+        },
+      ];
     });
   };
 
-  const updateQty = (id: string, delta: number) => {
-    setCart((prevCart) =>
-      prevCart
+  const updateQty = (productId: string, delta: number) => {
+    setCart((prev) =>
+      prev
         .map((item) => {
-          if (item.id === id) {
-            const newQty = item.qty + delta;
-            if (newQty > item.stock) return item;
-            return newQty > 0 ? { ...item, qty: newQty } : null;
-          }
-          return item;
+          if (item.productId !== productId) return item;
+          const nextQty = item.quantity + delta;
+          if (nextQty > item.stock) return item;
+          return nextQty > 0 ? { ...item, quantity: nextQty } : null;
         })
-        .filter(Boolean) as CartItem[]
+        .filter((x): x is CartItem => Boolean(x))
     );
   };
 
-  const removeFromCart = (id: string) => {
-    setCart((prevCart) => prevCart.filter((item) => item.id !== id));
-  };
+  const subtotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.price * item.quantity, 0),
+    [cart]
+  );
+  const totalAmount = Math.max(0, subtotal - discount);
+  const paidNum = paymentMethod === "CASH" ? Number(paidInput) || 0 : totalAmount;
+  const changeAmount = Math.max(0, paidNum - totalAmount);
+  const isCashInsufficient = paymentMethod === "CASH" && paidNum < totalAmount;
 
-  // Perhitungan Transaksi
-  const subtotal = useMemo(() => cart.reduce((acc, item) => acc + item.price * item.qty, 0), [cart]);
-  const totalPaidNum = parseFloat(cashAmount) || 0;
-  const changeAmount = totalPaidNum - subtotal;
+  const quickCashPresets = useMemo(() => {
+    if (totalAmount <= 0) return [50000, 100000];
+    const rounded50 = Math.ceil(totalAmount / 50000) * 50000;
+    const rounded100 = Math.ceil(totalAmount / 100000) * 100000;
+    return Array.from(new Set([totalAmount, rounded50, rounded100])).slice(0, 3);
+  }, [totalAmount]);
 
-  const handleCheckout = () => {
+  const handleOpenPayment = () => {
     if (cart.length === 0) return;
-    if (paymentMethod === "cash" && totalPaidNum < subtotal) return;
-    setIsSuccessModalOpen(true);
+    setPaidInput(String(totalAmount));
+    setPaymentModalOpen(true);
   };
 
-  const resetCart = () => {
-    setCart([]);
-    setCashAmount("");
-    setIsSuccessModalOpen(false);
+  const handleConfirmTransaction = async () => {
+    if (cart.length === 0 || isCashInsufficient || submitting) return;
+
+    setSubmitting(true);
+    try {
+      let invoiceNumber = previewInvoice;
+      if (!isDemo) {
+        const res = await fetch("/api/transactions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items: cart.map((item) => ({
+              productId: item.productId,
+              quantity: item.quantity,
+              price: item.price,
+            })),
+            totalAmount,
+            paidAmount: paidNum,
+            changeAmount,
+            paymentMethod,
+          }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          alert(err.error || "Gagal menyimpan transaksi ke database.");
+          setSubmitting(false);
+          return;
+        }
+
+        const data = await res.json();
+        invoiceNumber = data?.transaction?.invoiceNumber || invoiceNumber;
+      }
+
+      // Perbarui stok lokal
+      setProducts((prev) =>
+        prev.map((p) => {
+          const sold = cart.find((c) => c.productId === p.id);
+          return sold ? { ...p, stock: Math.max(0, p.stock - sold.quantity) } : p;
+        })
+      );
+
+      setReceipt({
+        invoiceNumber,
+        items: [...cart],
+        subtotal,
+        discount,
+        totalAmount,
+        paidAmount: paidNum,
+        changeAmount,
+        paymentMethod,
+        createdAt: new Date().toLocaleString("id-ID"),
+      });
+      setPaymentModalOpen(false);
+      setCart([]);
+      setDiscount(0);
+    } catch {
+      alert("Terjadi kesalahan saat memproses transaksi.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 p-4 md:p-6 pb-28 md:pb-6 flex flex-col lg:flex-row gap-6">
-      {/* BAGIAN KIRI: Katalog & Pencarian Produk */}
-      <div className="flex-1 flex flex-col gap-4">
-        {/* Header & Bar Pencarian */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="relative w-full sm:w-80">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-            <input
-              type="text"
-              placeholder="Cari nama produk / scan barcode..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
-            />
-          </div>
-
-          {/* Filter Kategori Scrollable */}
-          <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 scrollbar-none">
-            {CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
-                  selectedCategory === cat
-                    ? "bg-blue-600 text-white shadow-sm"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-extrabold tracking-[0.14em] text-[#16845B] uppercase mb-1">
+            Transaksi Baru
+          </p>
+          <h1 className="text-[26px] font-extrabold tracking-tight text-[#182230] leading-tight">
+            Kasir / POS
+          </h1>
+          <p className="text-[13px] text-[#778397] mt-1">
+            Pilih produk dan selesaikan pembayaran.
+            {isDemo && (
+              <span className="ml-2 inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF3DF] text-[#B87316]">
+                Mode Demo
+              </span>
+            )}
+          </p>
         </div>
 
-        {/* Grid Katalog Produk */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-4 overflow-y-auto max-h-[calc(100vh-200px)] pr-1">
-          {filteredProducts.map((prod) => {
-            const inCart = cart.find((item) => item.id === prod.id);
-            return (
-              <div
-                key={prod.id}
-                onClick={() => addToCart(prod)}
-                className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition cursor-pointer flex flex-col justify-between group relative overflow-hidden"
-              >
-                {inCart && (
-                  <span className="absolute top-3 right-3 bg-blue-600 text-white text-xs font-bold w-6 h-6 rounded-full flex items-center justify-center shadow">
-                    {inCart.qty}
-                  </span>
-                )}
-                <div>
-                  <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-3 group-hover:scale-105 transition">
-                    <Package size={20} />
-                  </div>
-                  <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">{prod.category}</span>
-                  <h3 className="text-sm font-bold text-slate-800 line-clamp-2 mt-0.5">{prod.name}</h3>
-                </div>
-
-                <div className="mt-4 flex items-center justify-between pt-2 border-t border-slate-50">
-                  <div>
-                    <p className="text-xs font-bold text-blue-600">Rp {prod.price.toLocaleString("id-ID")}</p>
-                    <p className="text-[11px] text-slate-400">Stok: {prod.stock} {prod.unit}</p>
-                  </div>
-                  <button className="p-2 bg-slate-100 text-slate-700 rounded-xl group-hover:bg-blue-600 group-hover:text-white transition">
-                    <Plus size={16} />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+        <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-[#E8EDF3] text-xs font-bold text-[#182230] self-start sm:self-auto">
+          <span className="text-[#778397] font-medium">Transaksi</span>
+          <span>#{previewInvoice}</span>
         </div>
       </div>
 
-      {/* BAGIAN KANAN: Panel Keranjang & Pembayaran */}
-      <div className="w-full lg:w-96 bg-white rounded-2xl border border-slate-100 shadow-sm p-5 flex flex-col justify-between h-fit lg:min-h-[calc(100vh-48px)]">
-        <div>
-          {/* Header Keranjang */}
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-4">
-            <div className="flex items-center gap-2">
-              <ShoppingCart size={20} className="text-blue-600" />
-              <h2 className="text-base font-bold text-slate-800">Keranjang Belanja</h2>
+      {/* Main 2-Column Layout */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Kiri: Katalog Produk */}
+        <div className="xl:col-span-8 bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs p-5 space-y-5">
+          {/* Search & Category Select */}
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search
+                size={16}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#9AA4B2]"
+              />
+              <input
+                type="text"
+                placeholder="Cari nama atau kode produk..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full h-11 pl-10 pr-4 rounded-xl bg-[#F8FAFC] border border-[#E8EDF3] text-[13px] text-[#182230] placeholder:text-[#9AA4B2] focus:bg-white focus:border-[#16845B] focus:outline-none transition"
+              />
+            </div>
+
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              className="h-11 px-3.5 rounded-xl bg-white border border-[#E8EDF3] text-[13px] font-medium text-[#182230] focus:border-[#16845B] focus:outline-none min-w-[160px]"
+            >
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat === "Semua" ? "Semua kategori" : cat}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Grid Produk */}
+          {loading ? (
+            <div className="py-16 text-center text-xs text-[#778397]">
+              Memuat katalog produk...
+            </div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="py-16 text-center text-xs text-[#778397]">
+              Produk tidak ditemukan. Coba kata kunci lain.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredProducts.map((prod) => {
+                const status = getProductStatus(prod.stock, prod.minStock);
+                const inCart = cart.find((c) => c.productId === prod.id);
+                const outOfStock = prod.stock <= 0;
+
+                return (
+                  <div
+                    key={prod.id}
+                    onClick={() => !outOfStock && addToCart(prod)}
+                    className={`rounded-2xl border p-4 flex flex-col justify-between transition ${
+                      outOfStock
+                        ? "opacity-60 cursor-not-allowed border-[#E8EDF3] bg-[#FAFBFD]"
+                        : inCart
+                        ? "cursor-pointer border-[#16845B] bg-white shadow-sm"
+                        : "cursor-pointer border-[#E8EDF3] bg-white hover:border-[#16845B]/50 hover:shadow-sm"
+                    }`}
+                  >
+                    {/* Visual Initial Box */}
+                    <div className="relative h-24 rounded-xl bg-[#F3F8F5] flex items-center justify-center mb-3.5">
+                      <span className="text-lg font-extrabold tracking-tight text-[#16845B]">
+                        {getInitials(prod.name)}
+                      </span>
+                      <span
+                        className={`absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          status === "Aman"
+                            ? "bg-white text-[#16845B]"
+                            : status === "Menipis"
+                            ? "bg-[#FFF3DF] text-[#C27816]"
+                            : "bg-[#FEECEE] text-[#D6453D]"
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            status === "Aman"
+                              ? "bg-[#16845B]"
+                              : status === "Menipis"
+                              ? "bg-[#D18B24]"
+                              : "bg-[#ED695F]"
+                          }`}
+                        />
+                        {status}
+                      </span>
+                      {inCart && (
+                        <span className="absolute top-2.5 left-2.5 w-6 h-6 rounded-full bg-[#16845B] text-white text-[11px] font-bold flex items-center justify-center shadow-xs">
+                          {inCart.quantity}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Product Info */}
+                    <div>
+                      <h3 className="text-[13px] font-bold text-[#182230] line-clamp-1">
+                        {prod.name}
+                      </h3>
+                      <p className="text-[11px] text-[#778397] mt-0.5">
+                        {prod.categoryName} · {prod.stock} {prod.unit}
+                      </p>
+                    </div>
+
+                    <div className="mt-4 pt-3 border-t border-[#F0F3F7] flex items-center justify-between">
+                      <div>
+                        <span className="text-[13px] font-extrabold text-[#16845B]">
+                          {formatRupiah(prod.sellPrice)}
+                        </span>
+                        <span className="text-[11px] text-[#9AA4B2]">/{prod.unit}</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={outOfStock}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          addToCart(prod);
+                        }}
+                        className="w-8 h-8 rounded-lg bg-[#E8F7EF] text-[#16845B] hover:bg-[#16845B] hover:text-white flex items-center justify-center transition disabled:opacity-40"
+                        aria-label={`Tambah ${prod.name}`}
+                      >
+                        <Plus size={15} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Kanan: Panel Keranjang (UX-01 Sticky Summary) */}
+        <div className="xl:col-span-4 bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs p-5 xl:sticky xl:top-[94px] flex flex-col">
+          <div className="flex items-start justify-between pb-4 border-b border-[#E8EDF3]">
+            <div>
+              <h2 className="text-[15px] font-bold text-[#182230]">Keranjang</h2>
+              <p className="text-xs text-[#778397] mt-0.5">
+                {cart.length} jenis produk
+              </p>
             </div>
             {cart.length > 0 && (
-              <button onClick={() => setCart([])} className="text-xs text-rose-500 hover:underline font-medium">
+              <button
+                type="button"
+                onClick={() => setCart([])}
+                className="text-xs font-bold text-[#ED695F] hover:underline"
+              >
                 Kosongkan
               </button>
             )}
           </div>
 
-          {/* Item Dalam Keranjang */}
-          <div className="space-y-3 max-h-80 overflow-y-auto pr-1 mb-4">
+          {/* Daftar Item Keranjang */}
+          <div className="py-4 space-y-3 max-h-[340px] overflow-y-auto">
             {cart.length === 0 ? (
-              <div className="py-12 text-center text-slate-400">
-                <ShoppingCart size={36} className="mx-auto mb-2 opacity-30" />
-                <p className="text-xs">Belum ada barang dipilih</p>
+              <div className="py-10 text-center text-[#9AA4B2]">
+                <ShoppingCart size={32} className="mx-auto mb-2 opacity-40" />
+                <p className="text-xs">Belum ada barang di keranjang.</p>
+                <p className="text-[11px] mt-1">Klik produk di sebelah kiri untuk menambahkan.</p>
               </div>
             ) : (
               cart.map((item) => (
-                <div key={item.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100">
-                  <div className="flex-1 pr-2">
-                    <p className="text-xs font-bold text-slate-800 line-clamp-1">{item.name}</p>
-                    <p className="text-xs text-blue-600 font-semibold mt-0.5">
-                      Rp {(item.price * item.qty).toLocaleString("id-ID")}
-                    </p>
+                <div
+                  key={item.productId}
+                  className="flex items-start justify-between gap-3 pb-3 border-b border-[#F0F3F7] last:border-b-0 last:pb-0"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-[#F1F5F9] text-[#475569] text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                      {getInitials(item.name)}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-bold text-[#182230] truncate">
+                        {item.name}
+                      </p>
+                      <p className="text-[11px] text-[#778397]">
+                        {formatRupiah(item.price)}/{item.unit}
+                      </p>
+                      <div className="mt-2 inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => updateQty(item.productId, -1)}
+                          className="w-7 h-7 rounded-lg border border-[#E8EDF3] bg-[#FAFBFD] hover:bg-[#F0F3F7] flex items-center justify-center text-[#182230]"
+                          aria-label="Kurangi jumlah"
+                        >
+                          <Minus size={12} />
+                        </button>
+                        <span className="w-7 text-center text-xs font-bold text-[#182230]">
+                          {item.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateQty(item.productId, 1)}
+                          className="w-7 h-7 rounded-lg border border-[#E8EDF3] bg-[#FAFBFD] hover:bg-[#F0F3F7] flex items-center justify-center text-[#182230]"
+                          aria-label="Tambah jumlah"
+                        >
+                          <Plus size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateQty(item.productId, -item.quantity)}
+                          className="ml-1 p-1.5 rounded-lg text-[#9AA4B2] hover:text-[#ED695F] hover:bg-[#FEECEE]"
+                          aria-label="Hapus item"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => updateQty(item.id, -1)}
-                      className="p-1.5 bg-white border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-100"
-                    >
-                      <Minus size={12} />
-                    </button>
-                    <span className="text-xs font-bold w-5 text-center">{item.qty}</span>
-                    <button
-                      onClick={() => updateQty(item.id, 1)}
-                      className="p-1.5 bg-white border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-100"
-                    >
-                      <Plus size={12} />
-                    </button>
-                    <button
-                      onClick={() => removeFromCart(item.id)}
-                      className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg ml-1"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                  <div className="text-right shrink-0">
+                    <p className="text-[13px] font-bold text-[#182230]">
+                      {formatRupiah(item.price * item.quantity)}
+                    </p>
                   </div>
                 </div>
               ))
             )}
           </div>
-        </div>
 
-        {/* Metode & Detail Pembayaran */}
-        <div className="pt-4 border-t border-slate-100 space-y-4">
-          {/* Pilih Metode Pembayaran */}
-          <div>
-            <label className="text-xs font-bold text-slate-700 mb-2 block">Metode Pembayaran</label>
-            <div className="grid grid-cols-3 gap-2">
-              {PAYMENT_METHODS.map((m) => {
-                const Icon = m.icon;
-                const isSelected = paymentMethod === m.key;
-                return (
-                  <button
-                    key={m.key}
-                    onClick={() => setPaymentMethod(m.key)}
-                    className={`flex flex-col items-center p-2.5 rounded-xl border text-xs font-semibold transition ${
-                      isSelected
-                        ? "border-blue-600 bg-blue-50/50 text-blue-600"
-                        : "border-slate-200 text-slate-500 hover:bg-slate-50"
-                    }`}
-                  >
-                    <Icon size={18} className="mb-1" />
-                    {m.label}
-                  </button>
-                );
-              })}
+          {/* Ringkasan Subtotal / Diskon / Total */}
+          <div className="pt-4 border-t border-[#E8EDF3] space-y-2.5">
+            <div className="flex justify-between text-xs text-[#778397]">
+              <span>Subtotal</span>
+              <span className="font-semibold text-[#182230]">{formatRupiah(subtotal)}</span>
             </div>
-          </div>
-
-          {/* Nominal Uang Tunai */}
-          {paymentMethod === "cash" && (
-            <div>
-              <label className="text-xs font-bold text-slate-700 mb-1 block">Uang Diterima (Rp)</label>
+            <div className="flex items-center justify-between text-xs text-[#778397]">
+              <span>Diskon (Rp)</span>
               <input
                 type="number"
+                min={0}
+                max={subtotal}
+                value={discount || ""}
+                onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
                 placeholder="0"
-                value={cashAmount}
-                onChange={(e) => setCashAmount(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="w-24 text-right px-2 py-1 rounded-lg border border-[#E8EDF3] bg-[#F8FAFC] text-xs font-semibold text-[#182230]"
               />
-              {totalPaidNum > 0 && changeAmount >= 0 && (
-                <p className="text-xs font-semibold text-emerald-600 mt-1">
-                  Kembalian: Rp {changeAmount.toLocaleString("id-ID")}
-                </p>
-              )}
             </div>
-          )}
 
-          {/* Rincian Total */}
-          <div className="bg-slate-50 p-3 rounded-xl space-y-2 text-xs">
-            <div className="flex justify-between text-slate-500">
-              <span>Total Barang</span>
-              <span>{cart.reduce((a, b) => a + b.qty, 0)} Pcs</span>
+            <div className="pt-3 border-t border-[#E8EDF3] flex items-baseline justify-between">
+              <span className="text-sm font-bold text-[#182230]">Total</span>
+              <span className="text-2xl font-extrabold tracking-tight text-[#16845B]">
+                {formatRupiah(totalAmount)}
+              </span>
             </div>
-            <div className="flex justify-between font-bold text-slate-800 text-sm pt-2 border-t border-slate-200">
-              <span>Total Bayar</span>
-              <span className="text-blue-600">Rp {subtotal.toLocaleString("id-ID")}</span>
-            </div>
+
+            <button
+              type="button"
+              disabled={cart.length === 0}
+              onClick={handleOpenPayment}
+              className="mt-2 w-full h-12 rounded-xl bg-[#16845B] hover:bg-[#116E4B] disabled:bg-[#CBD5E1] text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition"
+            >
+              Lanjut pembayaran <ArrowRight size={16} />
+            </button>
           </div>
-
-          {/* Tombol Proses Transaksi */}
-          <button
-            onClick={handleCheckout}
-            disabled={cart.length === 0 || (paymentMethod === "cash" && totalPaidNum < subtotal)}
-            className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 text-white font-bold rounded-xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-2"
-          >
-            <Receipt size={18} />
-            Selesaikan Transaksi
-          </button>
         </div>
       </div>
 
-      {/* MODAL SUKSES TRANSAKSI */}
-      {isSuccessModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95">
-            <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-              <CheckCircle2 size={36} />
-            </div>
-            <div>
-              <h3 className="text-lg font-bold text-slate-800">Transaksi Berhasil!</h3>
-              <p className="text-xs text-slate-500 mt-1">Pembayaran telah berhasil diproses.</p>
-            </div>
-
-            <div className="bg-slate-50 p-4 rounded-2xl text-left space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Metode</span>
-                <span className="font-bold uppercase">{paymentMethod}</span>
+      {/* Modal Konfirmasi Pembayaran */}
+      {paymentModalOpen && (
+        <div className="fixed inset-0 z-50 bg-[#182230]/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#E8EDF3] space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E8EDF3]">
+              <div>
+                <h3 className="text-base font-bold text-[#182230]">Pembayaran Transaksi</h3>
+                <p className="text-xs text-[#778397]">Pilih metode dan konfirmasi pembayaran</p>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Total Transaksi</span>
-                <span className="font-bold text-slate-800">Rp {subtotal.toLocaleString("id-ID")}</span>
-              </div>
-              {paymentMethod === "cash" && (
-                <div className="flex justify-between text-emerald-600 font-bold pt-2 border-t border-slate-200">
-                  <span>Kembalian</span>
-                  <span>Rp {changeAmount.toLocaleString("id-ID")}</span>
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 pt-2">
               <button
-                onClick={resetCart}
-                className="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs"
+                type="button"
+                onClick={() => setPaymentModalOpen(false)}
+                className="p-1.5 text-[#778397] hover:text-[#182230]"
               >
-                Cetak Struk
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-xl bg-[#E8F7EF] flex items-center justify-between">
+              <span className="text-xs font-bold text-[#16845B]">Total Tagihan</span>
+              <span className="text-xl font-extrabold text-[#16845B]">
+                {formatRupiah(totalAmount)}
+              </span>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#182230] mb-2">
+                Metode Pembayaran
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {PAYMENT_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = paymentMethod === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setPaymentMethod(opt.key)}
+                      className={`flex flex-col items-center py-3 rounded-xl border text-xs font-bold transition ${
+                        active
+                          ? "border-[#16845B] bg-[#E8F7EF] text-[#16845B]"
+                          : "border-[#E8EDF3] text-[#778397] hover:bg-[#F6F8FB]"
+                      }`}
+                    >
+                      <Icon size={18} className="mb-1" />
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {paymentMethod === "CASH" && (
+              <div className="space-y-2.5">
+                <label className="block text-xs font-bold text-[#182230]">
+                  Uang Diterima (Rp)
+                </label>
+                <input
+                  type="number"
+                  value={paidInput}
+                  onChange={(e) => setPaidInput(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-base font-bold text-[#182230] focus:bg-white focus:border-[#16845B] focus:outline-none"
+                />
+                <div className="flex flex-wrap gap-2">
+                  {quickCashPresets.map((nominal) => (
+                    <button
+                      key={nominal}
+                      type="button"
+                      onClick={() => setPaidInput(String(nominal))}
+                      className="px-3 py-1.5 rounded-lg bg-[#F6F8FB] border border-[#E8EDF3] text-xs font-semibold text-[#182230] hover:border-[#16845B]"
+                    >
+                      {formatRupiah(nominal)}
+                    </button>
+                  ))}
+                </div>
+                {isCashInsufficient ? (
+                  <p className="text-xs font-semibold text-[#D6453D]">
+                    Uang diterima kurang {formatRupiah(totalAmount - paidNum)}
+                  </p>
+                ) : (
+                  <div className="flex justify-between text-xs font-bold text-[#16845B] pt-1">
+                    <span>Kembalian</span>
+                    <span>{formatRupiah(changeAmount)}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setPaymentModalOpen(false)}
+                className="flex-1 h-11 rounded-xl border border-[#E8EDF3] text-xs font-bold text-[#637083] hover:bg-[#F6F8FB]"
+              >
+                Batal
               </button>
               <button
-                onClick={resetCart}
-                className="py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow-md"
+                type="button"
+                disabled={isCashInsufficient || submitting}
+                onClick={handleConfirmTransaction}
+                className="flex-1 h-11 rounded-xl bg-[#16845B] hover:bg-[#116E4B] disabled:bg-[#CBD5E1] text-white text-xs font-bold shadow-xs transition"
+              >
+                {submitting ? "Menyimpan..." : "Konfirmasi & Selesai"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Struk Berhasil */}
+      {receipt && (
+        <div className="fixed inset-0 z-50 bg-[#182230]/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-[#E8EDF3] space-y-4">
+            <div className="text-center">
+              <div className="w-14 h-14 rounded-full bg-[#E8F7EF] text-[#16845B] flex items-center justify-center mx-auto mb-3">
+                <CheckCircle2 size={32} />
+              </div>
+              <h3 className="text-base font-extrabold text-[#182230]">
+                Transaksi Berhasil!
+              </h3>
+              <p className="text-xs text-[#778397] mt-0.5">
+                Toko Sembako Berkah Jaya · {receipt.invoiceNumber}
+              </p>
+            </div>
+
+            <div className="bg-[#FAFBFD] border border-[#E8EDF3] rounded-xl p-4 space-y-2 text-xs">
+              {receipt.items.map((item) => (
+                <div key={item.productId} className="flex justify-between">
+                  <span className="text-[#4B5563]">
+                    {item.name} ({item.quantity} {item.unit})
+                  </span>
+                  <span className="font-bold text-[#182230]">
+                    {formatRupiah(item.price * item.quantity)}
+                  </span>
+                </div>
+              ))}
+              <div className="pt-2 mt-2 border-t border-dashed border-[#D7DFE9] space-y-1">
+                <div className="flex justify-between font-bold text-[#182230]">
+                  <span>Total ({receipt.paymentMethod})</span>
+                  <span className="text-[#16845B]">{formatRupiah(receipt.totalAmount)}</span>
+                </div>
+                {receipt.paymentMethod === "CASH" && (
+                  <>
+                    <div className="flex justify-between text-[#778397]">
+                      <span>Tunai</span>
+                      <span>{formatRupiah(receipt.paidAmount)}</span>
+                    </div>
+                    <div className="flex justify-between font-bold text-[#16845B]">
+                      <span>Kembalian</span>
+                      <span>{formatRupiah(receipt.changeAmount)}</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="h-10 rounded-xl border border-[#E8EDF3] text-xs font-bold text-[#182230] hover:bg-[#F6F8FB] flex items-center justify-center gap-1.5"
+              >
+                <Printer size={14} /> Cetak Struk
+              </button>
+              <button
+                type="button"
+                onClick={() => setReceipt(null)}
+                className="h-10 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold"
               >
                 Selesai
               </button>

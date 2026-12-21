@@ -1,7 +1,32 @@
 import { NextResponse } from "next/server";
-import { PrismaClient, Role } from "@prisma/client";
+import { Role } from "@prisma/client";
+import bcrypt from "bcryptjs";
+import { prisma } from "@/lib/prisma";
 
-const prisma = new PrismaClient();
+export async function GET() {
+  try {
+    const purchases = await prisma.purchase.findMany({
+      include: {
+        supplier: true,
+        createdBy: { select: { name: true } },
+        items: {
+          include: {
+            product: { select: { name: true, sku: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    });
+    return NextResponse.json({ purchases });
+  } catch (err) {
+    console.error("Error GET purchases:", err);
+    return NextResponse.json(
+      { error: "Gagal memuat riwayat pembelian" },
+      { status: 500 }
+    );
+  }
+}
 
 export async function POST(request: Request) {
   try {
@@ -29,10 +54,11 @@ export async function POST(request: Request) {
     // 2. Ambil user default, buat otomatis jika belum ada
     let defaultUser = await prisma.user.findFirst();
     if (!defaultUser) {
+      const hashedPassword = await bcrypt.hash("admin123", 10);
       defaultUser = await prisma.user.create({
         data: {
           username: "admin",
-          passwordHash: "admin123",
+          passwordHash: hashedPassword,
           name: "Admin Sembako",
           role: Role.ADMIN,
         },

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 export async function PUT(
@@ -13,19 +14,26 @@ export async function PUT(
     const updatedProduct = await prisma.product.update({
       where: { id },
       data: {
-        name,
-        barcode: barcode || null,
-        sku: sku || null,
+        name: String(name),
+        barcode: barcode ? String(barcode) : null,
+        sku: sku ? String(sku) : null,
         buyPrice: Number(buyPrice),
         sellPrice: Number(sellPrice),
         stock: Number(stock),
         minStock: Number(minStock),
         categoryId,
       },
+      include: { category: true },
     });
 
     return NextResponse.json(updatedProduct);
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json(
+        { error: "SKU atau Barcode sudah digunakan produk lain" },
+        { status: 409 }
+      );
+    }
     console.error("PUT Product Error:", error);
     return NextResponse.json(
       { error: "Gagal memperbarui produk" },
@@ -35,7 +43,7 @@ export async function PUT(
 }
 
 export async function DELETE(
-  req: Request,
+  _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -47,6 +55,12 @@ export async function DELETE(
 
     return NextResponse.json({ message: "Produk berhasil dihapus" });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+      return NextResponse.json(
+        { error: "Produk memiliki riwayat transaksi sehingga tidak dapat dihapus permanen" },
+        { status: 409 }
+      );
+    }
     console.error("DELETE Product Error:", error);
     return NextResponse.json(
       { error: "Gagal menghapus produk" },

@@ -1,351 +1,426 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  Search,
   Download,
-  Filter,
-  CheckCircle2,
-  Receipt,
-  Eye,
-  X,
-  Printer,
+  Archive,
   TrendingUp,
-  Banknote,
+  CheckCircle2,
+  ChevronRight,
+  Printer,
+  X,
 } from "lucide-react";
-
-interface TransactionItem {
-  name: string;
-  qty: number;
-  price: number;
-}
-
-interface Transaction {
-  id: string;
-  time: string;
-  date: string;
-  cashier: string;
-  itemsCount: number;
-  itemsDetail: TransactionItem[];
-  total: number;
-  method: "Tunai" | "QRIS" | "Debit";
-  status: "Selesai" | "Dibatalkan";
-}
-
-const MOCK_TRANSACTIONS: Transaction[] = [
-  {
-    id: "TRX-20261012-001",
-    date: "2026-10-12",
-    time: "14:32 WIB",
-    cashier: "Admin",
-    itemsCount: 3,
-    itemsDetail: [
-      { name: "Beras Pandan Wangi 5kg", qty: 1, price: 78000 },
-      { name: "Mie Instant Indomie Goreng", qty: 2, price: 3500 },
-    ],
-    total: 85000,
-    method: "Tunai",
-    status: "Selesai",
-  },
-  {
-    id: "TRX-20261012-002",
-    date: "2026-10-12",
-    time: "14:15 WIB",
-    cashier: "Admin",
-    itemsCount: 1,
-    itemsDetail: [{ name: "Susu Kental Manis Frisian Flag", qty: 10, price: 12000 }],
-    total: 120000,
-    method: "QRIS",
-    status: "Selesai",
-  },
-  {
-    id: "TRX-20261012-003",
-    date: "2026-10-12",
-    time: "13:50 WIB",
-    cashier: "Admin",
-    itemsCount: 5,
-    itemsDetail: [
-      { name: "Minyak Goreng Kita 1L", qty: 2, price: 16500 },
-      { name: "Gula Pasir Gulaku 1kg", qty: 2, price: 17500 },
-      { name: "Telur Ayam Negeri 1kg", qty: 5, price: 28000 },
-    ],
-    total: 210000,
-    method: "Tunai",
-    status: "Selesai",
-  },
-  {
-    id: "TRX-20261011-004",
-    date: "2026-10-11",
-    time: "18:20 WIB",
-    cashier: "Kasir 1",
-    itemsCount: 2,
-    itemsDetail: [
-      { name: "Tepung Terigu Segitiga Biru 1kg", qty: 2, price: 12500 },
-      { name: "Kecap Manis Bango 520ml", qty: 1, price: 24000 },
-    ],
-    total: 49000,
-    method: "Debit",
-    status: "Selesai",
-  },
-];
+import { DEMO_SALES, DemoSale, formatRupiah } from "@/lib/demo-data";
 
 export default function LaporanPage() {
-  const [search, setSearch] = useState("");
-  const [filterMethod, setFilterMethod] = useState("Semua");
-  const [selectedTrx, setSelectedTrx] = useState<Transaction | null>(null);
+  const [sales, setSales] = useState<DemoSale[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [isDemo, setIsDemo] = useState(false);
 
-  const filteredTransactions = useMemo(() => {
-    return MOCK_TRANSACTIONS.filter((trx) => {
-      const matchSearch =
-        trx.id.toLowerCase().includes(search.toLowerCase()) ||
-        trx.cashier.toLowerCase().includes(search.toLowerCase());
-      const matchMethod = filterMethod === "Semua" || trx.method === filterMethod;
-      return matchSearch && matchMethod;
-    });
-  }, [search, filterMethod]);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [methodFilter, setMethodFilter] = useState<"ALL" | "CASH" | "QRIS" | "DEBIT">("ALL");
+  const [selectedSale, setSelectedSale] = useState<DemoSale | null>(null);
 
-  const totalIncome = useMemo(
-    () => filteredTransactions.reduce((acc, t) => acc + t.total, 0),
-    [filteredTransactions]
+  useEffect(() => {
+    let active = true;
+    async function loadReports() {
+      setLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (startDate) params.set("startDate", startDate);
+        if (endDate) params.set("endDate", endDate);
+        const query = params.toString() ? `?${params.toString()}` : "";
+
+        const res = await fetch(`/api/reports/sales${query}`);
+        if (!res.ok) throw new Error("API error");
+        const raw = await res.json();
+        if (!active) return;
+
+        if (Array.isArray(raw) && raw.length > 0) {
+          const mapped: DemoSale[] = raw.map(
+            (s: {
+              id: string;
+              invoiceNumber: string;
+              totalAmount: number;
+              paidAmount: number;
+              changeAmount: number;
+              paymentMethod: string;
+              createdAt: string;
+              cashier?: { name: string } | null;
+              items?: Array<{
+                productId: string;
+                quantity: number;
+                price: number;
+                subtotal: number;
+                product?: { name: string } | null;
+              }>;
+            }) => ({
+              id: s.id,
+              invoiceNumber: s.invoiceNumber,
+              totalAmount: Number(s.totalAmount || 0),
+              paidAmount: Number(s.paidAmount || 0),
+              changeAmount: Number(s.changeAmount || 0),
+              paymentMethod: s.paymentMethod || "CASH",
+              cashierName: s.cashier?.name || "Kasir",
+              createdAt: s.createdAt,
+              items: (s.items || []).map((i) => ({
+                productId: i.productId,
+                name: i.product?.name || "Produk",
+                quantity: i.quantity,
+                price: i.price,
+                subtotal: i.subtotal,
+              })),
+            })
+          );
+          setSales(mapped);
+          setIsDemo(false);
+        } else {
+          setSales(DEMO_SALES);
+          setIsDemo(true);
+        }
+      } catch {
+        if (!active) return;
+        setSales(DEMO_SALES);
+        setIsDemo(true);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadReports();
+    return () => {
+      active = false;
+    };
+  }, [startDate, endDate]);
+
+  const filteredSales = useMemo(() => {
+    if (methodFilter === "ALL") return sales;
+    return sales.filter((s) => s.paymentMethod.toUpperCase() === methodFilter);
+  }, [sales, methodFilter]);
+
+  const totalRevenue = useMemo(
+    () => filteredSales.reduce((sum, s) => sum + s.totalAmount, 0),
+    [filteredSales]
   );
 
-  // Fungsi Ekspor Laporan ke File CSV (Dapat dibuka di Microsoft Excel)
-  const handleExportCSV = () => {
-    if (filteredTransactions.length === 0) return;
+  const totalUnitsSold = useMemo(
+    () =>
+      filteredSales.reduce(
+        (sum, s) => sum + s.items.reduce((acc, item) => acc + item.quantity, 0),
+        0
+      ),
+    [filteredSales]
+  );
 
-    const headers = ["No. Nota", "Tanggal", "Waktu", "Kasir", "Jumlah Item", "Total Bayar (Rp)", "Metode Pembayaran", "Status"];
-    
-    const rows = filteredTransactions.map((trx) => [
-      trx.id,
-      trx.date,
-      trx.time,
-      trx.cashier,
-      trx.itemsCount,
-      trx.total,
-      trx.method,
-      trx.status,
+  const handleExportCSV = () => {
+    if (filteredSales.length === 0) return;
+
+    const headers = [
+      "No. Nota",
+      "Tanggal & Waktu",
+      "Kasir",
+      "Jumlah Item",
+      "Total Bayar (Rp)",
+      "Metode Pembayaran",
+    ];
+    const rows = filteredSales.map((s) => [
+      s.invoiceNumber,
+      new Date(s.createdAt).toLocaleString("id-ID"),
+      s.cashierName,
+      s.items.reduce((acc, i) => acc + i.quantity, 0),
+      s.totalAmount,
+      s.paymentMethod,
     ]);
 
-    const csvContent =
-      "data:text/csv;charset=utf-8,\uFEFF" +
-      [headers.join(","), ...rows.map((row) => row.map((cell) => `"${cell}"`).join(","))].join("\n");
+    const csv =
+      "\uFEFF" +
+      [headers.join(","), ...rows.map((r) => r.map((c) => `"${c}"`).join(","))].join("\n");
 
-    const encodedUri = encodeURI(csvContent);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Laporan_Penjualan_${new Date().toISOString().split("T")[0]}.csv`);
+    link.href = url;
+    link.download = `Laporan_Penjualan_BerkahJaya_${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 p-4 md:p-8 pb-24 md:pb-8">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-800">Laporan Transaksi</h1>
-          <p className="text-slate-500 text-sm mt-1">
-            Riwayat lengkap transaksi penjualan dan rincian struk pembayaran.
+          <p className="text-[10px] font-extrabold tracking-[0.14em] text-[#16845B] uppercase mb-1">
+            Analitik Toko
+          </p>
+          <h1 className="text-[26px] font-extrabold tracking-tight text-[#182230] leading-tight">
+            Laporan Penjualan
+          </h1>
+          <p className="text-[13px] text-[#778397] mt-1">
+            Tinjau performa penjualan dan unduh laporan.
+            {isDemo && (
+              <span className="ml-2 inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF3DF] text-[#B87316]">
+                Mode Demo
+              </span>
+            )}
           </p>
         </div>
 
         <button
+          type="button"
           onClick={handleExportCSV}
-          className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl font-semibold text-sm shadow-md transition shrink-0"
+          disabled={filteredSales.length === 0}
+          className="h-11 px-5 rounded-xl bg-[#16845B] hover:bg-[#116E4B] disabled:opacity-40 text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-xs transition self-start sm:self-auto"
         >
-          <Download size={18} />
-          Ekspor Laporan (CSV)
+          <Download size={16} /> Ekspor laporan
         </button>
       </div>
 
-      {/* Ringkasan Laporan */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-        <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-slate-500 text-xs font-semibold">Total Pendapatan</p>
-            <p className="text-2xl font-bold text-slate-800 mt-1">
-              Rp {totalIncome.toLocaleString("id-ID")}
-            </p>
+      {/* 3 KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs">
+          <div className="flex items-start justify-between">
+            <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
+              Total Pendapatan
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-[#E8F7EF] text-[#16845B] flex items-center justify-center">
+              <Archive size={18} />
+            </div>
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
-            <TrendingUp size={22} />
+          <div className="mt-3 text-2xl font-extrabold text-[#182230]">
+            {formatRupiah(totalRevenue)}
           </div>
+          <p className="mt-1.5 text-xs font-semibold text-[#16845B]">
+            Data terbaru hari ini
+          </p>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-slate-500 text-xs font-semibold">Jumlah Transaksi</p>
-            <p className="text-2xl font-bold text-slate-800 mt-1">
-              {filteredTransactions.length} Transaksi
-            </p>
+        <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs">
+          <div className="flex items-start justify-between">
+            <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
+              Total Transaksi
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-[#EAF1FF] text-[#477CCE] flex items-center justify-center">
+              <TrendingUp size={18} />
+            </div>
           </div>
-          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
-            <Receipt size={22} />
+          <div className="mt-3 text-2xl font-extrabold text-[#182230]">
+            {filteredSales.length}
           </div>
+          <p className="mt-1.5 text-xs font-medium text-[#778397]">
+            Diperbarui otomatis
+          </p>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-slate-500 text-xs font-semibold">Pembayaran Tunai</p>
-            <p className="text-2xl font-bold text-slate-800 mt-1">
-              {filteredTransactions.filter((t) => t.method === "Tunai").length} Transaksi
-            </p>
+        <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs">
+          <div className="flex items-start justify-between">
+            <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
+              Total Item Terjual
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-[#F2EAFF] text-[#8C62CF] flex items-center justify-center">
+              <CheckCircle2 size={18} />
+            </div>
           </div>
-          <div className="p-3 bg-violet-50 text-violet-600 rounded-xl">
-            <Banknote size={22} />
+          <div className="mt-3 text-2xl font-extrabold text-[#182230]">
+            {totalUnitsSold}
           </div>
-        </div>
-      </div>
-
-      {/* Pencarian & Filter */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm mb-6 flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="relative w-full md:w-80">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-          <input
-            type="text"
-            placeholder="Cari No. Nota atau Kasir..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
-          <Filter size={16} className="text-slate-400 mr-1 shrink-0" />
-          {["Semua", "Tunai", "QRIS", "Debit"].map((method) => (
-            <button
-              key={method}
-              onClick={() => setFilterMethod(method)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
-                filterMethod === method
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-              }`}
-            >
-              {method}
-            </button>
-          ))}
+          <p className="mt-1.5 text-xs font-semibold text-[#16845B]">
+            Unit terjual pada periode
+          </p>
         </div>
       </div>
 
-      {/* Tabel Transaksi */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+      {/* Ringkasan Transaksi */}
+      <div className="bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs overflow-hidden">
+        <div className="px-6 py-5 border-b border-[#E8EDF3] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-[15px] font-bold text-[#182230]">Ringkasan transaksi</h2>
+            <p className="text-xs text-[#778397] mt-0.5">
+              Filter berdasarkan rentang tanggal dan metode pembayaran
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="h-9 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-xs font-semibold text-[#182230]"
+              aria-label="Tanggal mulai"
+            />
+            <span className="text-xs text-[#9AA4B2]">s/d</span>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="h-9 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-xs font-semibold text-[#182230]"
+              aria-label="Tanggal akhir"
+            />
+
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F6F8FB] border border-[#E8EDF3]">
+              {(
+                [
+                  { key: "ALL", label: "Semua" },
+                  { key: "CASH", label: "Tunai" },
+                  { key: "QRIS", label: "QRIS" },
+                  { key: "DEBIT", label: "Debit" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setMethodFilter(tab.key)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                    methodFilter === tab.key
+                      ? "bg-white text-[#182230] shadow-2xs"
+                      : "text-[#778397]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              <tr>
-                <th className="p-4">No. Nota</th>
-                <th className="p-4">Waktu</th>
-                <th className="p-4">Kasir</th>
-                <th className="p-4">Total Item</th>
-                <th className="p-4 text-right">Total Bayar</th>
-                <th className="p-4 text-center">Metode</th>
-                <th className="p-4 text-center">Status</th>
-                <th className="p-4 text-center">Aksi</th>
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[#E8EDF3] text-[11px] font-bold tracking-wider text-[#9AA4B2] uppercase">
+                <th className="px-6 py-3.5">No. Nota</th>
+                <th className="px-6 py-3.5">Kasir</th>
+                <th className="px-6 py-3.5">Total Item</th>
+                <th className="px-6 py-3.5">Total Bayar</th>
+                <th className="px-6 py-3.5">Metode</th>
+                <th className="px-6 py-3.5">Waktu</th>
+                <th className="px-6 py-3.5 text-right">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredTransactions.map((trx) => (
-                <tr key={trx.id} className="hover:bg-slate-50/80 transition">
-                  <td className="p-4 font-semibold text-slate-800">{trx.id}</td>
-                  <td className="p-4 text-xs text-slate-500">{trx.date} • {trx.time}</td>
-                  <td className="p-4 text-xs text-slate-700">{trx.cashier}</td>
-                  <td className="p-4 text-xs">{trx.itemsCount} Jenis Item</td>
-                  <td className="p-4 text-right font-bold text-slate-800">
-                    Rp {trx.total.toLocaleString("id-ID")}
-                  </td>
-                  <td className="p-4 text-center">
-                    <span className="px-2.5 py-1 bg-slate-100 rounded-md text-xs font-medium text-slate-600">
-                      {trx.method}
-                    </span>
-                  </td>
-                  <td className="p-4 text-center">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-semibold">
-                      <CheckCircle2 size={12} /> {trx.status}
-                    </span>
-                  </td>
-                  <td className="p-4 text-center">
-                    <button
-                      onClick={() => setSelectedTrx(trx)}
-                      className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition"
-                      title="Lihat Detail Struk"
-                    >
-                      <Eye size={16} />
-                    </button>
+            <tbody className="divide-y divide-[#F0F3F7] text-[13px]">
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="px-6 py-12 text-center text-[#778397]">
+                    Memuat laporan transaksi...
                   </td>
                 </tr>
-              ))}
+              ) : filteredSales.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-6 py-12 text-center text-[#778397]">
+                    Tidak ada transaksi pada filter yang dipilih.
+                  </td>
+                </tr>
+              ) : (
+                filteredSales.map((trx) => (
+                  <tr key={trx.id} className="hover:bg-[#FAFBFD] transition">
+                    <td className="px-6 py-4 font-bold text-[#182230]">
+                      {trx.invoiceNumber}
+                    </td>
+                    <td className="px-6 py-4 text-[#4B5563]">{trx.cashierName}</td>
+                    <td className="px-6 py-4 text-[#4B5563]">
+                      {trx.items.reduce((a, b) => a + b.quantity, 0)} item
+                    </td>
+                    <td className="px-6 py-4 font-bold text-[#182230]">
+                      {formatRupiah(trx.totalAmount)}
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className="px-2.5 py-1 rounded-full bg-[#F1F5F9] text-[#475569] text-[11px] font-bold">
+                        {trx.paymentMethod}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-xs text-[#778397]">
+                      {new Date(trx.createdAt).toLocaleString("id-ID", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSale(trx)}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#16845B] hover:underline"
+                      >
+                        Lihat detail <ChevronRight size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       </div>
 
       {/* Modal Detail Struk */}
-      {selectedTrx && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <h3 className="text-base font-bold text-slate-800">Rincian Nota Transaksi</h3>
+      {selectedSale && (
+        <div className="fixed inset-0 z-50 bg-[#182230]/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-[#E8EDF3] space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E8EDF3]">
+              <div>
+                <h3 className="text-base font-bold text-[#182230]">Rincian Nota</h3>
+                <p className="text-xs text-[#778397]">{selectedSale.invoiceNumber}</p>
+              </div>
               <button
-                onClick={() => setSelectedTrx(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
+                type="button"
+                onClick={() => setSelectedSale(null)}
+                className="p-1 text-[#778397] hover:text-[#182230]"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs mb-4">
-              <div className="flex justify-between text-slate-500">
-                <span>No. Nota</span>
-                <span className="font-bold text-slate-800">{selectedTrx.id}</span>
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-[#778397]">Kasir</span>
+                <span className="font-bold text-[#182230]">{selectedSale.cashierName}</span>
               </div>
-              <div className="flex justify-between text-slate-500">
-                <span>Tanggal & Waktu</span>
-                <span className="font-medium text-slate-700">{selectedTrx.date} {selectedTrx.time}</span>
+              <div className="flex justify-between">
+                <span className="text-[#778397]">Metode</span>
+                <span className="font-bold text-[#16845B]">{selectedSale.paymentMethod}</span>
               </div>
-              <div className="flex justify-between text-slate-500">
-                <span>Kasir</span>
-                <span className="font-medium text-slate-700">{selectedTrx.cashier}</span>
-              </div>
-              <div className="flex justify-between text-slate-500">
-                <span>Metode Pembayaran</span>
-                <span className="font-bold uppercase text-blue-600">{selectedTrx.method}</span>
+              <div className="flex justify-between">
+                <span className="text-[#778397]">Waktu</span>
+                <span className="text-[#182230]">
+                  {new Date(selectedSale.createdAt).toLocaleString("id-ID")}
+                </span>
               </div>
             </div>
 
-            <div className="border-t border-b border-slate-100 py-3 space-y-2 text-xs mb-4">
-              <p className="font-bold text-slate-700 mb-1">Daftar Item:</p>
-              {selectedTrx.itemsDetail.map((item, idx) => (
-                <div key={idx} className="flex justify-between items-center text-slate-600">
+            <div className="border-t border-b border-[#E8EDF3] py-3 space-y-2 text-xs">
+              {selectedSale.items.map((item, idx) => (
+                <div key={`${item.productId}-${idx}`} className="flex justify-between">
                   <div>
-                    <p className="font-medium">{item.name}</p>
-                    <p className="text-[10px] text-slate-400">
-                      {item.qty} x Rp {item.price.toLocaleString("id-ID")}
+                    <p className="font-semibold text-[#182230]">{item.name}</p>
+                    <p className="text-[11px] text-[#778397]">
+                      {item.quantity} x {formatRupiah(item.price)}
                     </p>
                   </div>
-                  <span className="font-semibold text-slate-800">
-                    Rp {(item.qty * item.price).toLocaleString("id-ID")}
+                  <span className="font-bold text-[#182230]">
+                    {formatRupiah(item.subtotal)}
                   </span>
                 </div>
               ))}
             </div>
 
-            <div className="flex justify-between items-center font-bold text-sm text-slate-800 mb-6">
+            <div className="flex justify-between items-center font-extrabold text-sm">
               <span>Total Bayar</span>
-              <span className="text-blue-600">Rp {selectedTrx.total.toLocaleString("id-ID")}</span>
+              <span className="text-[#16845B]">{formatRupiah(selectedSale.totalAmount)}</span>
             </div>
 
-            <div className="flex gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
-                onClick={() => alert("Mencetak Struk...")}
-                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5"
+                type="button"
+                onClick={() => window.print()}
+                className="h-10 rounded-xl border border-[#E8EDF3] text-xs font-bold text-[#182230] flex items-center justify-center gap-1.5"
               >
-                <Printer size={16} /> Cetak Struk
+                <Printer size={14} /> Cetak
               </button>
               <button
-                onClick={() => setSelectedTrx(null)}
-                className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-md"
+                type="button"
+                onClick={() => setSelectedSale(null)}
+                className="h-10 rounded-xl bg-[#16845B] text-white text-xs font-bold"
               >
                 Tutup
               </button>

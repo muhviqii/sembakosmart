@@ -1,514 +1,658 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import React, { useEffect, useState } from "react";
 import {
-  ArrowLeft,
   Users,
+  Receipt,
+  LayoutGrid,
+  Package,
+  Archive,
+  ShoppingCart,
+  FileBarChart,
+  Check,
   UserPlus,
-  Search,
-  Edit2,
+  Pencil,
   Trash2,
   X,
   CheckCircle2,
-  RefreshCw,
+  ArrowRight,
   ShieldCheck,
 } from "lucide-react";
-import Link from "next/link";
 
 interface UserData {
   id: string;
   name: string;
-  email: string;
-  role: string;
+  username: string;
+  role: "ADMIN" | "KASIR";
   createdAt: string;
 }
 
+interface ModulePermission {
+  key: string;
+  label: string;
+  icon: React.ElementType;
+}
+
+const MODULES: ModulePermission[] = [
+  { key: "dashboard", label: "Dashboard", icon: LayoutGrid },
+  { key: "kasir", label: "Kasir / POS", icon: Receipt },
+  { key: "produk", label: "Data Produk", icon: Package },
+  { key: "stok", label: "Manajemen Stok", icon: Archive },
+  { key: "pembelian", label: "Pembelian Supplier", icon: ShoppingCart },
+  { key: "laporan", label: "Laporan Penjualan", icon: FileBarChart },
+];
+
+const DEFAULT_KASIR_PERMISSIONS: Record<string, boolean> = {
+  dashboard: true,
+  kasir: true,
+  produk: false,
+  stok: false,
+  pembelian: false,
+  laporan: false,
+};
+
+const DEMO_USERS: UserData[] = [
+  {
+    id: "u-syarif",
+    name: "Syarif (Pemilik Toko)",
+    username: "syarif",
+    role: "ADMIN",
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "u-kasir",
+    name: "Kasir Berkah Jaya",
+    username: "kasir",
+    role: "KASIR",
+    createdAt: new Date().toISOString(),
+  },
+];
+
 export default function UsersPage() {
   const [users, setUsers] = useState<UserData[]>([]);
-  const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [isDemo, setIsDemo] = useState(false);
+
+  // Role permissions (matching Figma Layar 9 & 10)
+  const [kasirEnabled, setKasirEnabled] = useState(true);
+  const [kasirPerms, setKasirPerms] = useState<Record<string, boolean>>(
+    DEFAULT_KASIR_PERMISSIONS
+  );
+  const [savedNotice, setSavedNotice] = useState("Tersimpan otomatis");
+
+  // Modal User CRUD
   const [showModal, setShowModal] = useState(false);
   const [editingUser, setEditingUser] = useState<UserData | null>(null);
-
-  // Form State
   const [formName, setFormName] = useState("");
-  const [formEmail, setFormEmail] = useState("");
+  const [formUsername, setFormUsername] = useState("");
   const [formPassword, setFormPassword] = useState("");
-  const [formRole, setFormRole] = useState("CASHIER");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [successMessage, setSuccessMessage] = useState("");
+  const [formRole, setFormRole] = useState<"ADMIN" | "KASIR">("KASIR");
+  const [submitting, setSubmitting] = useState(false);
+  const [toast, setToast] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  const fetchUsers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/users");
-      if (res.ok) {
-        const data = await res.json();
-        setUsers(data.users || []);
-      }
-    } catch (err) {
-      console.error("Gagal memuat pengguna:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
+  // Load saved role permissions asynchronously
   useEffect(() => {
-    let isMounted = true;
-
-    async function loadData() {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
       try {
-        const res = await fetch("/api/users");
-        if (res.ok) {
-          const data = await res.json();
-          if (isMounted) {
-            setUsers(data.users || []);
-          }
+        const saved = localStorage.getItem("sembakosmart_kasir_perms");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed.perms) setKasirPerms(parsed.perms);
+          if (typeof parsed.enabled === "boolean") setKasirEnabled(parsed.enabled);
         }
-      } catch (err) {
-        console.error("Gagal memuat data awal:", err);
-      } finally {
-        if (isMounted) setLoading(false);
+      } catch {
+        // ignore
       }
-    }
-
-    loadData();
-
+    });
     return () => {
-      isMounted = false;
+      active = false;
     };
   }, []);
 
-  const handleOpenModal = (user?: UserData) => {
+  useEffect(() => {
+    let active = true;
+    async function fetchUsers() {
+      try {
+        const res = await fetch("/api/users");
+        if (!res.ok) throw new Error("API error");
+        const json = await res.json();
+        if (!active) return;
+        if (Array.isArray(json.users) && json.users.length > 0) {
+          setUsers(json.users);
+          setIsDemo(false);
+        } else {
+          setUsers(DEMO_USERS);
+          setIsDemo(true);
+        }
+      } catch {
+        if (!active) return;
+        setUsers(DEMO_USERS);
+        setIsDemo(true);
+      }
+    }
+    fetchUsers();
+    return () => {
+      active = false;
+    };
+  }, [refreshKey]);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 3500);
+  };
+
+  const persistPermissions = (nextEnabled: boolean, nextPerms: Record<string, boolean>) => {
+    try {
+      localStorage.setItem(
+        "sembakosmart_kasir_perms",
+        JSON.stringify({ enabled: nextEnabled, perms: nextPerms })
+      );
+      setSavedNotice("Tersimpan otomatis");
+    } catch {
+      // ignore
+    }
+  };
+
+  const toggleModule = (key: string) => {
+    const next = { ...kasirPerms, [key]: !kasirPerms[key] };
+    setKasirPerms(next);
+    persistPermissions(kasirEnabled, next);
+  };
+
+  const handleSavePermissions = () => {
+    persistPermissions(kasirEnabled, kasirPerms);
+    showToast("Perubahan hak akses peran berhasil disimpan.");
+  };
+
+  const openModal = (user?: UserData) => {
     if (user) {
       setEditingUser(user);
       setFormName(user.name);
-      setFormEmail(user.email);
+      setFormUsername(user.username);
       setFormRole(user.role);
       setFormPassword("");
     } else {
       setEditingUser(null);
       setFormName("");
-      setFormEmail("");
+      setFormUsername("");
       setFormPassword("");
-      setFormRole("CASHIER");
+      setFormRole("KASIR");
     }
     setShowModal(true);
   };
 
-  const handleCloseModal = () => {
-    setShowModal(false);
-    setEditingUser(null);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmitUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName || !formEmail) {
-      alert("Nama dan email wajib diisi!");
-      return;
-    }
-
+    if (!formName.trim() || !formUsername.trim()) return;
     if (!editingUser && !formPassword) {
-      alert("Kata sandi wajib diisi untuk pengguna baru!");
+      alert("Kata sandi wajib diisi untuk akun baru.");
       return;
     }
 
-    setIsSubmitting(true);
+    setSubmitting(true);
     try {
-      if (editingUser) {
-        const res = await fetch("/api/users", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: editingUser.id,
-            name: formName,
-            email: formEmail,
-            role: formRole,
-            ...(formPassword ? { password: formPassword } : {}),
-          }),
-        });
-
-        if (res.ok) {
-          setSuccessMessage("Data pengguna berhasil diperbarui!");
-          handleCloseModal();
-          fetchUsers();
+      if (isDemo) {
+        if (editingUser) {
+          setUsers((prev) =>
+            prev.map((u) =>
+              u.id === editingUser.id
+                ? { ...u, name: formName.trim(), username: formUsername.trim(), role: formRole }
+                : u
+            )
+          );
+          showToast("Akun pengguna diperbarui (Mode Demo).");
         } else {
-          const err = await res.json();
-          alert(err.error || "Gagal memperbarui pengguna");
+          setUsers((prev) => [
+            {
+              id: `u-${Date.now()}`,
+              name: formName.trim(),
+              username: formUsername.trim(),
+              role: formRole,
+              createdAt: new Date().toISOString(),
+            },
+            ...prev,
+          ]);
+          showToast("Akun pengguna baru ditambahkan (Mode Demo).");
         }
-      } else {
-        const res = await fetch("/api/users", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: formName,
-            email: formEmail,
-            password: formPassword,
-            role: formRole,
-          }),
-        });
-
-        if (res.ok) {
-          setSuccessMessage("Pengguna baru berhasil ditambahkan!");
-          handleCloseModal();
-          fetchUsers();
-        } else {
-          const err = await res.json();
-          alert(err.error || "Gagal menambah pengguna");
-        }
+        setShowModal(false);
+        return;
       }
-    } catch (err) {
-      console.error("Error submitting user:", err);
-      alert("Terjadi kesalahan sistem.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
-  const handleDeleteUser = async (id: string, name: string) => {
-    if (!confirm(`Apakah Anda yakin ingin menghapus pengguna "${name}"?`)) return;
-
-    try {
-      const res = await fetch(`/api/users?id=${id}`, {
-        method: "DELETE",
+      const res = await fetch("/api/users", {
+        method: editingUser ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(editingUser ? { id: editingUser.id } : {}),
+          name: formName.trim(),
+          username: formUsername.trim(),
+          role: formRole,
+          ...(formPassword ? { password: formPassword } : {}),
+        }),
       });
 
-      if (res.ok) {
-        setSuccessMessage(`Pengguna "${name}" berhasil dihapus.`);
-        fetchUsers();
-      } else {
-        alert("Gagal menghapus pengguna.");
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || "Gagal menyimpan data pengguna.");
+        return;
       }
-    } catch (err) {
-      console.error("Delete user error:", err);
-      alert("Terjadi kesalahan sistem.");
+
+      setShowModal(false);
+      showToast(
+        editingUser ? "Data pengguna berhasil diperbarui." : "Pengguna baru berhasil ditambahkan."
+      );
+      setRefreshKey((k) => k + 1);
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const filteredUsers = users.filter(
-    (u) =>
-      u.name.toLowerCase().includes(search.toLowerCase()) ||
-      u.email.toLowerCase().includes(search.toLowerCase())
-  );
+  const handleDeleteUser = async (u: UserData) => {
+    if (!confirm(`Apakah Anda yakin ingin menghapus akun "${u.name}"?`)) return;
+    if (isDemo) {
+      setUsers((prev) => prev.filter((item) => item.id !== u.id));
+      showToast(`Pengguna "${u.name}" dihapus (Mode Demo).`);
+      return;
+    }
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("id-ID", {
-      dateStyle: "medium",
-    });
+    const res = await fetch(`/api/users?id=${u.id}`, { method: "DELETE" });
+    if (res.ok) {
+      showToast(`Pengguna "${u.name}" berhasil dihapus.`);
+      setRefreshKey((k) => k + 1);
+    } else {
+      alert("Gagal menghapus pengguna.");
+    }
   };
 
   return (
-    <div style={{ padding: "2rem", maxWidth: "1200px", margin: "0 auto" }}>
-      <div style={{ marginBottom: "1.5rem" }}>
-        <Link
-          href="/"
-          style={{
-            textDecoration: "none",
-            color: "#666",
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "0.5rem",
-            marginBottom: "0.5rem",
-          }}
-        >
-          <ArrowLeft size={16} /> Kembali ke Dashboard
-        </Link>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <h1 style={{ margin: 0, display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <Users size={28} color="#2563eb" /> Manajemen Pengguna (Users)
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-[26px] font-extrabold tracking-tight text-[#182230] leading-tight">
+            Pengguna &amp; Hak Akses
           </h1>
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            <button
-              onClick={fetchUsers}
-              style={{
-                padding: "0.5rem 1rem",
-                border: "1px solid #ccc",
-                borderRadius: "6px",
-                background: "#fff",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-              }}
-            >
-              <RefreshCw size={16} className={loading ? "animate-spin" : ""} /> Segarkan
-            </button>
-            <button
-              onClick={() => handleOpenModal()}
-              style={{
-                padding: "0.5rem 1rem",
-                backgroundColor: "#2563eb",
-                color: "#fff",
-                border: "none",
-                borderRadius: "6px",
-                fontWeight: "bold",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-              }}
-            >
-              <UserPlus size={18} /> Tambah Pengguna
-            </button>
-          </div>
+          <p className="text-[13px] text-[#778397] mt-1">
+            Kelola dua jenis akses toko: Pemilik dan Kasir.
+            {isDemo && (
+              <span className="ml-2 inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF3DF] text-[#B87316]">
+                Mode Demo
+              </span>
+            )}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2.5 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => openModal()}
+            className="h-11 px-4 rounded-xl bg-white border border-[#E8EDF3] hover:border-[#16845B] text-[#182230] text-xs font-bold inline-flex items-center gap-2 transition"
+          >
+            <UserPlus size={15} /> Tambah akun
+          </button>
+          <button
+            type="button"
+            onClick={handleSavePermissions}
+            className="h-11 px-5 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold inline-flex items-center gap-2 shadow-xs transition"
+          >
+            <Check size={15} /> Simpan perubahan
+          </button>
         </div>
       </div>
 
-      {successMessage && (
-        <div
-          style={{
-            backgroundColor: "#dcfce7",
-            color: "#166534",
-            padding: "1rem",
-            borderRadius: "8px",
-            marginBottom: "1.5rem",
-            display: "flex",
-            alignItems: "center",
-            gap: "0.5rem",
-          }}
-        >
-          <CheckCircle2 size={20} />
-          <span>{successMessage}</span>
-          <button
-            onClick={() => setSuccessMessage("")}
-            style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", fontWeight: "bold" }}
-          >
-            ✕
-          </button>
+      {toast && (
+        <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-[#E8F7EF] border border-[#16845B]/20 text-xs font-bold text-[#16845B]">
+          <CheckCircle2 size={16} />
+          <span>{toast}</span>
         </div>
       )}
 
-      {/* Bar Pencarian */}
-      <div style={{ position: "relative", marginBottom: "1.5rem", maxWidth: "400px" }}>
-        <input
-          type="text"
-          placeholder="Cari nama atau email pengguna..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{
-            width: "100%",
-            padding: "0.6rem 1rem 0.6rem 2.5rem",
-            borderRadius: "6px",
-            border: "1px solid #ccc",
-            fontSize: "0.95rem",
-          }}
-        />
-        <Search
-          size={18}
-          style={{
-            position: "absolute",
-            left: "0.8rem",
-            top: "50%",
-            transform: "translateY(-50%)",
-            color: "#888",
-          }}
-        />
+      {/* 2 Role Summary Cards (Figma Layar 9-10) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Card Pemilik */}
+        <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3] border-l-4 border-l-[#16845B] shadow-2xs flex items-start justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-[#E8F7EF] text-[#16845B] flex items-center justify-center shrink-0">
+              <Users size={20} />
+            </div>
+            <div>
+              <p className="text-[10px] font-extrabold tracking-widest text-[#16845B] uppercase">
+                Akses Utama
+              </p>
+              <h2 className="text-base font-extrabold text-[#182230] mt-0.5">Pemilik</h2>
+              <p className="text-xs text-[#778397] mt-1">
+                Kontrol penuh atas seluruh operasional dan pengaturan toko.
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E8F7EF] text-[#16845B] text-[11px] font-bold shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#16845B]" /> Aktif
+          </span>
+        </div>
+
+        {/* Card Kasir */}
+        <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3] border-l-4 border-l-[#477CCE] shadow-2xs flex items-start justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-[#EAF1FF] text-[#477CCE] flex items-center justify-center shrink-0">
+              <Receipt size={20} />
+            </div>
+            <div>
+              <p className="text-[10px] font-extrabold tracking-widest text-[#477CCE] uppercase">
+                Akses Operasional
+              </p>
+              <h2 className="text-base font-extrabold text-[#182230] mt-0.5">Kasir</h2>
+              <p className="text-xs text-[#778397] mt-1">
+                Akses terbatas sesuai izin yang ditetapkan oleh Pemilik.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={kasirEnabled}
+            onClick={() => {
+              const next = !kasirEnabled;
+              setKasirEnabled(next);
+              persistPermissions(next, kasirPerms);
+            }}
+            className={`w-11 h-6 rounded-full p-0.5 transition shrink-0 ${
+              kasirEnabled ? "bg-[#16845B]" : "bg-[#CBD5E1]"
+            }`}
+            aria-label="Aktifkan akses Kasir"
+          >
+            <span
+              className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                kasirEnabled ? "translate-x-5" : "translate-x-0"
+              }`}
+            />
+          </button>
+        </div>
       </div>
 
-      {/* Tabel Pengguna */}
-      <div style={{ border: "1px solid #e5e7eb", borderRadius: "8px", overflow: "hidden", backgroundColor: "#fff" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.95rem" }}>
-          <thead>
-            <tr style={{ backgroundColor: "#f8fafc", borderBottom: "1px solid #e5e7eb" }}>
-              <th style={{ padding: "0.85rem 1rem" }}>Nama Pengguna</th>
-              <th style={{ padding: "0.85rem 1rem" }}>Email</th>
-              <th style={{ padding: "0.85rem 1rem" }}>Peran (Role)</th>
-              <th style={{ padding: "0.85rem 1rem" }}>Tanggal Dibuat</th>
-              <th style={{ padding: "0.85rem 1rem", textAlign: "center" }}>Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredUsers.map((u) => (
-              <tr key={u.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                <td style={{ padding: "0.85rem 1rem", fontWeight: "bold" }}>{u.name}</td>
-                <td style={{ padding: "0.85rem 1rem", color: "#555" }}>{u.email}</td>
-                <td style={{ padding: "0.85rem 1rem" }}>
-                  <span
-                    style={{
-                      padding: "0.25rem 0.6rem",
-                      borderRadius: "12px",
-                      fontSize: "0.75rem",
-                      fontWeight: "bold",
-                      backgroundColor: u.role === "ADMIN" ? "#eff6ff" : "#f3f4f6",
-                      color: u.role === "ADMIN" ? "#1d4ed8" : "#374151",
-                      border: u.role === "ADMIN" ? "1px solid #bfdbfe" : "1px solid #d1d5db",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.3rem",
-                    }}
-                  >
-                    {u.role === "ADMIN" && <ShieldCheck size={12} />}
-                    {u.role}
-                  </span>
-                </td>
-                <td style={{ padding: "0.85rem 1rem", color: "#666" }}>{formatDate(u.createdAt)}</td>
-                <td style={{ padding: "0.85rem 1rem", textAlign: "center" }}>
-                  <div style={{ display: "flex", justifyContent: "center", gap: "0.5rem" }}>
-                    <button
-                      onClick={() => handleOpenModal(u)}
-                      style={{
-                        padding: "0.35rem 0.75rem",
-                        border: "1px solid #bfdbfe",
-                        borderRadius: "6px",
-                        backgroundColor: "#eff6ff",
-                        color: "#1d4ed8",
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "0.3rem",
-                        fontSize: "0.85rem",
-                        fontWeight: "bold",
-                      }}
-                    >
-                      <Edit2 size={14} /> Edit
-                    </button>
-                    <button
-                      onClick={() => handleDeleteUser(u.id, u.name)}
-                      style={{
-                        padding: "0.35rem 0.75rem",
-                        border: "1px solid #fca5a5",
-                        borderRadius: "6px",
-                        backgroundColor: "#fef2f2",
-                        color: "#dc2626",
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "0.3rem",
-                        fontSize: "0.85rem",
-                        fontWeight: "bold",
-                      }}
-                    >
-                      <Trash2 size={14} /> Hapus
-                    </button>
-                  </div>
-                </td>
-              </tr>
+      {/* Main 2-Column Content: Matrix Izin + Aturan Peran */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Matrix Hak Akses per Peran */}
+        <div className="lg:col-span-8 bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs overflow-hidden">
+          <div className="px-6 py-5 border-b border-[#E8EDF3] flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[15px] font-bold text-[#182230]">
+                Hak akses per peran
+              </h2>
+              <p className="text-xs text-[#778397] mt-0.5">
+                Klik sakelar untuk mengubah izin Kasir
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F7EF] text-[#16845B] text-[11px] font-bold">
+              <Check size={12} /> {savedNotice}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#E8EDF3] text-[11px] font-bold tracking-wider text-[#9AA4B2] uppercase">
+                  <th className="px-6 py-3.5">Modul Aplikasi</th>
+                  <th className="px-6 py-3.5 text-center">Pemilik</th>
+                  <th className="px-6 py-3.5 text-center">Kasir</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F0F3F7] text-[13px]">
+                {MODULES.map((mod) => {
+                  const Icon = mod.icon;
+                  const allowed = kasirEnabled && Boolean(kasirPerms[mod.key]);
+                  return (
+                    <tr key={mod.key} className="hover:bg-[#FAFBFD]">
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <Icon size={17} className="text-[#778397]" />
+                          <span className="font-semibold text-[#182230]">
+                            {mod.label}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 text-center">
+                        <span className="inline-flex w-7 h-7 rounded-full bg-[#E8F7EF] text-[#16845B] items-center justify-center">
+                          <Check size={14} />
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 text-center">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={allowed}
+                          disabled={!kasirEnabled}
+                          onClick={() => toggleModule(mod.key)}
+                          className={`w-10 h-6 rounded-full p-0.5 transition disabled:opacity-40 ${
+                            allowed ? "bg-[#16845B]" : "bg-[#E2E8F0]"
+                          }`}
+                          aria-label={`Izin Kasir untuk ${mod.label}`}
+                        >
+                          <span
+                            className={`block w-5 h-5 rounded-full bg-white shadow-2xs transition-transform ${
+                              allowed ? "translate-x-4" : "translate-x-0"
+                            }`}
+                          />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Keamanan Akses — Aturan Peran */}
+        <div className="lg:col-span-4 bg-white p-6 rounded-2xl border border-[#E8EDF3] shadow-2xs space-y-5">
+          <div>
+            <p className="text-[10px] font-extrabold tracking-widest text-[#9AA4B2] uppercase">
+              Keamanan Akses
+            </p>
+            <h2 className="text-[15px] font-bold text-[#182230] mt-1">
+              Aturan peran
+            </h2>
+          </div>
+
+          <div className="space-y-4">
+            {[
+              {
+                num: "01",
+                title: "Pemilik",
+                desc: "Dapat mengakses seluruh modul, laporan, dan pengaturan hak akses.",
+              },
+              {
+                num: "02",
+                title: "Kasir",
+                desc: "Tidak dapat mengubah peran atau membuka modul tanpa izin Pemilik.",
+              },
+              {
+                num: "03",
+                title: "Proteksi data",
+                desc: "Aksi penghapusan dan perubahan stok selalu memerlukan konfirmasi.",
+              },
+            ].map((rule) => (
+              <div key={rule.num} className="flex items-start gap-3">
+                <span className="w-7 h-7 rounded-lg bg-[#F1F5F9] text-[#64748B] text-[11px] font-bold flex items-center justify-center shrink-0">
+                  {rule.num}
+                </span>
+                <div>
+                  <h3 className="text-xs font-bold text-[#182230]">{rule.title}</h3>
+                  <p className="text-xs text-[#778397] mt-0.5 leading-relaxed">
+                    {rule.desc}
+                  </p>
+                </div>
+              </div>
             ))}
-            {filteredUsers.length === 0 && (
-              <tr>
-                <td colSpan={5} style={{ textAlign: "center", padding: "3rem", color: "#888" }}>
-                  {loading ? "Memuat data pengguna..." : "Tidak ada pengguna ditemukan."}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              showToast("Riwayat aktivitas akses tercatat pada log server & mutasi stok.")
+            }
+            className="w-full h-10 rounded-xl border border-[#E8EDF3] hover:border-[#16845B] text-xs font-bold text-[#182230] inline-flex items-center justify-center gap-1.5 transition"
+          >
+            Lihat riwayat aktivitas <ArrowRight size={14} />
+          </button>
+        </div>
       </div>
 
-      {/* Modal Tambah / Edit Pengguna */}
+      {/* Daftar Akun Pengguna (Terhubung /api/users) */}
+      <div className="bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#E8EDF3] flex items-center justify-between">
+          <div>
+            <h2 className="text-[15px] font-bold text-[#182230]">Daftar akun terdaftar</h2>
+            <p className="text-xs text-[#778397] mt-0.5">
+              Akun operator yang dapat menggunakan sistem SembakoSmart
+            </p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[#E8EDF3] text-[11px] font-bold tracking-wider text-[#9AA4B2] uppercase">
+                <th className="px-6 py-3.5">Nama</th>
+                <th className="px-6 py-3.5">Username</th>
+                <th className="px-6 py-3.5">Peran</th>
+                <th className="px-6 py-3.5 text-center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F0F3F7] text-[13px]">
+              {users.map((u) => (
+                <tr key={u.id} className="hover:bg-[#FAFBFD]">
+                  <td className="px-6 py-3.5 font-bold text-[#182230]">{u.name}</td>
+                  <td className="px-6 py-3.5 font-mono text-xs text-[#778397]">
+                    @{u.username}
+                  </td>
+                  <td className="px-6 py-3.5">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                        u.role === "ADMIN"
+                          ? "bg-[#E8F7EF] text-[#16845B]"
+                          : "bg-[#EAF1FF] text-[#477CCE]"
+                      }`}
+                    >
+                      {u.role === "ADMIN" && <ShieldCheck size={12} />}
+                      {u.role === "ADMIN" ? "Pemilik (ADMIN)" : "Kasir (KASIR)"}
+                    </span>
+                  </td>
+                  <td className="px-6 py-3.5">
+                    <div className="flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openModal(u)}
+                        className="w-8 h-8 rounded-lg border border-[#E8EDF3] hover:border-[#16845B] hover:text-[#16845B] text-[#637083] flex items-center justify-center"
+                        title="Edit akun"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteUser(u)}
+                        className="w-8 h-8 rounded-lg border border-[#E8EDF3] hover:border-[#ED695F] hover:text-[#ED695F] text-[#637083] flex items-center justify-center"
+                        title="Hapus akun"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Modal Tambah / Edit Akun */}
       {showModal && (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0,0,0,0.5)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-          }}
-        >
-          <div style={{ backgroundColor: "#fff", width: "420px", padding: "1.5rem", borderRadius: "8px", boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.1)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem" }}>
-              <h3 style={{ margin: 0, fontSize: "1.15rem" }}>
-                {editingUser ? "Edit Pengguna" : "Tambah Pengguna Baru"}
+        <div className="fixed inset-0 z-50 bg-[#182230]/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#E8EDF3]">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E8EDF3] mb-4">
+              <h3 className="text-base font-bold text-[#182230]">
+                {editingUser ? "Edit Akun Pengguna" : "Tambah Akun Baru"}
               </h3>
-              <button onClick={handleCloseModal} style={{ background: "none", border: "none", cursor: "pointer" }}>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="p-1 text-[#778397] hover:text-[#182230]"
+              >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit}>
-              <div style={{ marginBottom: "1rem" }}>
-                <label style={{ display: "block", fontSize: "0.875rem", fontWeight: "bold", marginBottom: "0.25rem" }}>
-                  Nama Lengkap:
+            <form onSubmit={handleSubmitUser} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-[#182230] mb-1">
+                  Nama Lengkap
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Contoh: Budi Santoso"
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
-                  style={{ width: "100%", padding: "0.6rem", borderRadius: "6px", border: "1px solid #ccc" }}
+                  placeholder="Contoh: Budi Santoso"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm"
                 />
               </div>
 
-              <div style={{ marginBottom: "1rem" }}>
-                <label style={{ display: "block", fontSize: "0.875rem", fontWeight: "bold", marginBottom: "0.25rem" }}>
-                  Email:
+              <div>
+                <label className="block text-xs font-bold text-[#182230] mb-1">
+                  Username
                 </label>
                 <input
-                  type="email"
+                  type="text"
                   required
-                  placeholder="budi@sembakosmart.com"
-                  value={formEmail}
-                  onChange={(e) => setFormEmail(e.target.value)}
-                  style={{ width: "100%", padding: "0.6rem", borderRadius: "6px", border: "1px solid #ccc" }}
+                  value={formUsername}
+                  onChange={(e) => setFormUsername(e.target.value)}
+                  placeholder="Contoh: budi_kasir"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm"
                 />
               </div>
 
-              <div style={{ marginBottom: "1rem" }}>
-                <label style={{ display: "block", fontSize: "0.875rem", fontWeight: "bold", marginBottom: "0.25rem" }}>
-                  Kata Sandi {editingUser && "(Kosongkan jika tidak diubah)"}:
+              <div>
+                <label className="block text-xs font-bold text-[#182230] mb-1">
+                  Kata Sandi {editingUser && "(Kosongkan jika tidak diubah)"}
                 </label>
                 <input
                   type="password"
                   required={!editingUser}
-                  placeholder="••••••••"
                   value={formPassword}
                   onChange={(e) => setFormPassword(e.target.value)}
-                  style={{ width: "100%", padding: "0.6rem", borderRadius: "6px", border: "1px solid #ccc" }}
+                  placeholder="••••••••"
+                  className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm"
                 />
               </div>
 
-              <div style={{ marginBottom: "1.5rem" }}>
-                <label style={{ display: "block", fontSize: "0.875rem", fontWeight: "bold", marginBottom: "0.25rem" }}>
-                  Peran (Role):
+              <div>
+                <label className="block text-xs font-bold text-[#182230] mb-1">
+                  Peran (Role)
                 </label>
                 <select
                   value={formRole}
-                  onChange={(e) => setFormRole(e.target.value)}
-                  style={{ width: "100%", padding: "0.6rem", borderRadius: "6px", border: "1px solid #ccc" }}
+                  onChange={(e) => setFormRole(e.target.value as "ADMIN" | "KASIR")}
+                  className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-white text-sm"
                 >
-                  <option value="CASHIER">Kasir (CASHIER)</option>
-                  <option value="ADMIN">Administrator (ADMIN)</option>
-                  <option value="MANAGER">Manajer / Pemilik (MANAGER)</option>
+                  <option value="KASIR">Kasir (KASIR)</option>
+                  <option value="ADMIN">Pemilik / Administrator (ADMIN)</option>
                 </select>
               </div>
 
-              <div style={{ display: "flex", gap: "0.5rem" }}>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  style={{
-                    flex: 1,
-                    padding: "0.75rem",
-                    backgroundColor: isSubmitting ? "#93c5fd" : "#2563eb",
-                    color: "#fff",
-                    border: "none",
-                    borderRadius: "6px",
-                    fontWeight: "bold",
-                    cursor: isSubmitting ? "not-allowed" : "pointer",
-                  }}
-                >
-                  {isSubmitting ? "Menyimpan..." : "Simpan Pengguna"}
-                </button>
+              <div className="flex gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={handleCloseModal}
-                  style={{
-                    padding: "0.75rem 1rem",
-                    backgroundColor: "#f3f4f6",
-                    color: "#374151",
-                    border: "1px solid #ccc",
-                    borderRadius: "6px",
-                    cursor: "pointer",
-                  }}
+                  onClick={() => setShowModal(false)}
+                  className="flex-1 h-10 rounded-xl border border-[#E8EDF3] text-xs font-bold text-[#637083]"
                 >
                   Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="flex-1 h-10 rounded-xl bg-[#16845B] hover:bg-[#116E4B] disabled:opacity-40 text-white text-xs font-bold"
+                >
+                  {submitting ? "Menyimpan..." : "Simpan Akun"}
                 </button>
               </div>
             </form>

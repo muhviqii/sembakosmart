@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
+import { Prisma, Role } from "@prisma/client";
+import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+
+function parseRole(role?: string): Role {
+  if (role === Role.ADMIN) return Role.ADMIN;
+  return Role.KASIR;
+}
 
 export async function GET() {
   try {
@@ -38,12 +45,14 @@ export async function POST(request: Request) {
       );
     }
 
+    const passwordHash = await bcrypt.hash(String(password), 10);
+
     const newUser = await prisma.user.create({
       data: {
-        username,
-        name,
-        passwordHash: password,
-        role: role || "KASIR",
+        username: String(username).trim(),
+        name: String(name).trim(),
+        passwordHash,
+        role: parseRole(role),
       },
       select: {
         id: true,
@@ -54,8 +63,14 @@ export async function POST(request: Request) {
       },
     });
 
-    return NextResponse.json({ user: newUser });
+    return NextResponse.json({ user: newUser }, { status: 201 });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json(
+        { error: "Username sudah digunakan, silakan pilih username lain" },
+        { status: 409 }
+      );
+    }
     console.error("Gagal menambah pengguna:", error);
     return NextResponse.json(
       { error: "Gagal menambah pengguna baru" },
@@ -76,12 +91,13 @@ export async function PATCH(request: Request) {
       );
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const updateData: any = {};
-    if (username) updateData.username = username;
-    if (name) updateData.name = name;
-    if (role) updateData.role = role;
-    if (password) updateData.passwordHash = password;
+    const updateData: Prisma.UserUpdateInput = {};
+    if (username) updateData.username = String(username).trim();
+    if (name) updateData.name = String(name).trim();
+    if (role) updateData.role = parseRole(role);
+    if (password) {
+      updateData.passwordHash = await bcrypt.hash(String(password), 10);
+    }
 
     const updatedUser = await prisma.user.update({
       where: { id },
@@ -97,6 +113,12 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({ user: updatedUser });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json(
+        { error: "Username sudah digunakan oleh pengguna lain" },
+        { status: 409 }
+      );
+    }
     console.error("Gagal memperbarui pengguna:", error);
     return NextResponse.json(
       { error: "Gagal memperbarui data pengguna" },
