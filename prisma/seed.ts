@@ -19,9 +19,21 @@ async function main() {
     });
   }
 
-  // 2. Akun Awal (Pemilik & Kasir)
+  // 2. Akun Awal (Pemilik Mas Syarif: admin/admin & Kasir)
+  const ownerAdminHash = await bcrypt.hash("admin", 10);
   const adminPasswordHash = await bcrypt.hash("admin123", 10);
   const kasirPasswordHash = await bcrypt.hash("kasir123", 10);
+
+  await prisma.user.upsert({
+    where: { username: "admin" },
+    update: {},
+    create: {
+      username: "admin",
+      passwordHash: ownerAdminHash,
+      name: "Mas Syarif (Pemilik Toko)",
+      role: Role.ADMIN,
+    },
+  });
 
   await prisma.user.upsert({
     where: { username: "syarif" },

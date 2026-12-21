@@ -1,8 +1,13 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { currentUser } from "@clerk/nextjs/server";
 import { AccountStatus, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import {
+  OWNER_SESSION_COOKIE,
+  verifyOwnerSessionToken,
+} from "@/lib/owner-session";
 
 export interface SyncedUser {
   id: string;
@@ -10,6 +15,7 @@ export interface SyncedUser {
   name: string;
   role: "ADMIN" | "KASIR";
   status: "ACTIVE" | "PENDING" | "SUSPENDED";
+  authSource: "local" | "clerk";
   email?: string;
   imageUrl?: string;
 }
@@ -18,6 +24,31 @@ const SOLE_OWNER_EMAIL = "pemilik@sembakosmart.id";
 const PREAPPROVED_KASIR_EMAILS = new Set(["kasir@sembakosmart.id"]);
 
 export async function getOrSyncCurrentUser(): Promise<SyncedUser | null> {
+  // 1. Check persistent 90-day Owner session cookie first (admin / Mas Syarif)
+  try {
+    const cookieStore = await cookies();
+    const rawToken = cookieStore.get(OWNER_SESSION_COOKIE)?.value;
+    const session = await verifyOwnerSessionToken(rawToken);
+    if (session?.userId) {
+      const localUser = await prisma.user.findUnique({
+        where: { id: session.userId },
+      });
+      if (localUser) {
+        return {
+          id: localUser.id,
+          username: localUser.username,
+          name: localUser.name,
+          role: localUser.role === Role.ADMIN ? "ADMIN" : "KASIR",
+          status: localUser.status,
+          authSource: "local",
+        };
+      }
+    }
+  } catch {
+    // continue to Clerk check
+  }
+
+  // 2. Fallback to Clerk session (Employees logging in with Gmail / Google OAuth)
   const clerkUser = await currentUser();
   if (!clerkUser) return null;
 
@@ -37,7 +68,7 @@ export async function getOrSyncCurrentUser(): Promise<SyncedUser | null> {
     [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ").trim() ||
     clerkUser.username ||
     normalizedEmail.split("@")[0] ||
-    "Pengguna SembakoSmart";
+    "Karyawan SembakoSmart";
 
   let dbUser = await prisma.user.findFirst({
     where: {
@@ -51,7 +82,7 @@ export async function getOrSyncCurrentUser(): Promise<SyncedUser | null> {
   });
 
   if (!dbUser) {
-    const isSoleOwner =
+    const isSoleOwnerEmail =
       normalizedEmail === SOLE_OWNER_EMAIL ||
       baseUsername.toLowerCase() === "syarif";
 
@@ -59,22 +90,18 @@ export async function getOrSyncCurrentUser(): Promise<SyncedUser | null> {
       PREAPPROVED_KASIR_EMAILS.has(normalizedEmail) ||
       baseUsername.toLowerCase() === "kasir";
 
-    const existingOwnerCount = isSoleOwner
-      ? await prisma.user.count({ where: { role: Role.ADMIN } })
-      : 1;
-
-    const assignedRole =
-      isSoleOwner && existingOwnerCount === 0 ? Role.ADMIN : Role.KASIR;
-
+    // Any new employee signing in with Gmail automatically becomes KASIR with PENDING status
+    // until Mas Syarif confirms their Gmail in Pengguna & Akses!
+    const assignedRole = isSoleOwnerEmail ? Role.ADMIN : Role.KASIR;
     const assignedStatus =
-      isSoleOwner || isPreapprovedKasir
+      isSoleOwnerEmail || isPreapprovedKasir
         ? AccountStatus.ACTIVE
         : AccountStatus.PENDING;
 
     const randomHash = await bcrypt.hash(`clerk_${clerkUser.id}_${Date.now()}`, 10);
     dbUser = await prisma.user.create({
       data: {
-        username: baseUsername,
+        username: normalizedEmail || baseUsername,
         name: fullName,
         passwordHash: randomHash,
         role: assignedRole,
@@ -97,6 +124,7 @@ export async function getOrSyncCurrentUser(): Promise<SyncedUser | null> {
     name: dbUser.name,
     role: dbUser.role === Role.ADMIN ? "ADMIN" : "KASIR",
     status: dbUser.status,
+    authSource: "clerk",
     email: primaryEmail || undefined,
     imageUrl: clerkUser.imageUrl || undefined,
   };
@@ -120,7 +148,7 @@ export async function requireActiveUser(): Promise<
         {
           error:
             user.status === "PENDING"
-              ? "Akun Anda menunggu persetujuan Pemilik Toko (Kang Syarif)."
+              ? "Akun Gmail Anda menunggu konfirmasi dari Mas Syarif (Pemilik Toko)."
               : "Akun Anda sedang dinonaktifkan oleh Pemilik Toko.",
           status: user.status,
         },

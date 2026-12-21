@@ -108,21 +108,8 @@ export async function POST(request: Request) {
       );
     }
 
-    // Sistem dikunci khusus 1 Pemilik (ADMIN); semua akun baru adalah KASIR
-    if (role === Role.ADMIN) {
-      const existingAdmin = await prisma.user.count({ where: { role: Role.ADMIN } });
-      if (existingAdmin >= 1) {
-        return NextResponse.json(
-          {
-            error:
-              "Sistem dikunci khusus 1 Pemilik Toko. Akun karyawan baru hanya dapat dibuat sebagai Kasir.",
-          },
-          { status: 400 }
-        );
-      }
-    }
-
-    const parsedRole = Role.KASIR;
+    // Default karyawan baru berperan sebagai KASIR, kecuali Pemilik memilih peran Pemilik
+    const parsedRole = role === Role.ADMIN ? Role.ADMIN : Role.KASIR;
     const passwordHash = await bcrypt.hash(String(password), 10);
 
     const newUser = await prisma.user.create({
@@ -199,17 +186,13 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Pengguna tidak ditemukan" }, { status: 404 });
     }
 
-    // Kunci ketat: hanya boleh 1 Pemilik (ADMIN) dan Pemilik tidak dapat dinonaktifkan/diturunkan
-    if (role === Role.ADMIN && target.role !== Role.ADMIN) {
-      return NextResponse.json(
-        {
-          error:
-            "Sistem dikunci khusus 1 Pemilik Toko. Akun karyawan tetap berperan sebagai Kasir.",
-        },
-        { status: 400 }
-      );
-    }
-    if (target.role === Role.ADMIN && role && role !== Role.ADMIN) {
+    const isPrimaryOwner =
+      target.username.toLowerCase() === "admin" ||
+      target.username.toLowerCase() === "syarif";
+
+    // Akun pemilik utama (admin/syarif) tidak dapat diturunkan atau dinonaktifkan;
+    // karyawan lain dapat diangkat menjadi Pemilik oleh Mas Syarif jika diinginkan
+    if (isPrimaryOwner && role && role !== Role.ADMIN) {
       return NextResponse.json(
         { error: "Peran Pemilik Toko utama tidak dapat diubah." },
         { status: 400 }
@@ -217,7 +200,7 @@ export async function PATCH(request: Request) {
     }
 
     const parsedStatus = parseStatus(status);
-    if (target.role === Role.ADMIN && parsedStatus && parsedStatus !== AccountStatus.ACTIVE) {
+    if (isPrimaryOwner && parsedStatus && parsedStatus !== AccountStatus.ACTIVE) {
       return NextResponse.json(
         { error: "Akun Pemilik Toko utama tidak dapat dinonaktifkan." },
         { status: 400 }
@@ -227,6 +210,9 @@ export async function PATCH(request: Request) {
     const updateData: Prisma.UserUpdateInput = {};
     if (username) updateData.username = String(username).trim();
     if (name) updateData.name = String(name).trim();
+    if (role && !isPrimaryOwner) {
+      updateData.role = role === Role.ADMIN ? Role.ADMIN : Role.KASIR;
+    }
     if (parsedStatus) updateData.status = parsedStatus;
     if (password) {
       updateData.passwordHash = await bcrypt.hash(String(password), 10);

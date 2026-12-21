@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import Link from "next/link";
 import {
   LayoutGrid,
   Receipt,
@@ -41,6 +40,9 @@ import {
   HelpCircle,
   ChevronRight,
   AlertTriangle,
+  LogOut,
+  User,
+  EyeOff,
 } from "lucide-react";
 import { formatRupiah, getInitials, getProductStatus } from "@/lib/format";
 
@@ -231,6 +233,10 @@ const NAV_ITEMS: {
 ];
 
 export default function InteractiveDemoPage() {
+  const [isDemoLoggedIn, setIsDemoLoggedIn] = useState(false);
+  const [demoLoginUser, setDemoLoginUser] = useState("admin");
+  const [demoLoginPass, setDemoLoginPass] = useState("admin");
+  const [showDemoPass, setShowDemoPass] = useState(false);
   const [role, setRole] = useState<DemoRole>("ADMIN");
   const [activeTab, setActiveTab] = useState<ModuleKey>("dashboard");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -721,6 +727,125 @@ export default function InteractiveDemoPage() {
     showToast("File CSV laporan demo berhasil diunduh.");
   };
 
+  // Dummy Demo Login Screen (identical UI/UX to real /sign-in, no Google login, any input or 1-click!)
+  if (!isDemoLoggedIn) {
+    const enterDemo = (chosenRole: DemoRole) => {
+      setRole(chosenRole);
+      setActiveTab(chosenRole === "ADMIN" ? "dashboard" : "kasir");
+      setIsDemoLoggedIn(true);
+      showToast(
+        chosenRole === "ADMIN"
+          ? "Masuk sebagai Pemilik Demo (akses penuh 8 modul)."
+          : "Masuk sebagai Kasir Demo (akses terbatas RBAC)."
+      );
+    };
+
+    return (
+      <div className="min-h-screen bg-[#F6F8FB] flex flex-col items-center justify-center p-4 py-10">
+        <div className="mb-6 text-center space-y-2.5">
+          <div className="w-14 h-14 rounded-2xl bg-[#16845B] text-white font-extrabold text-2xl flex items-center justify-center mx-auto shadow-md">
+            S
+          </div>
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-[#182230]">
+              SembakoSmart
+            </h1>
+            <p className="text-xs font-semibold text-[#778397] mt-1">
+              Mode Demo Interaktif · Simulasi POS &amp; Manajemen Stok Sembako
+            </p>
+          </div>
+        </div>
+
+        <div className="w-full max-w-[420px] bg-white rounded-2xl border border-[#E8EDF3] shadow-sm p-6 sm:p-7 space-y-5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-extrabold text-[#182230]">
+                Masuk ke Demo
+              </h2>
+              <p className="text-xs text-[#778397] mt-0.5">
+                Ketik username/sandi bebas atau langsung klik masuk (tanpa akun Google).
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-[#E8F7EF] text-[#16845B] text-[10px] font-extrabold uppercase shrink-0">
+              Sandbox
+            </span>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              enterDemo("ADMIN");
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <label className="block text-xs font-bold text-[#182230] mb-1.5">
+                Username (Bebas / Dummy)
+              </label>
+              <div className="flex items-center gap-2.5 h-11 px-3.5 rounded-xl bg-[#F8FAFC] border border-[#E8EDF3] focus-within:border-[#16845B] focus-within:bg-white transition">
+                <User size={16} className="text-[#9AA4B2] shrink-0" />
+                <input
+                  type="text"
+                  value={demoLoginUser}
+                  onChange={(e) => setDemoLoginUser(e.target.value)}
+                  placeholder="Ketik username apa saja..."
+                  className="w-full bg-transparent text-sm text-[#182230] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#182230] mb-1.5">
+                Kata Sandi (Bebas / Dummy)
+              </label>
+              <div className="flex items-center gap-2.5 h-11 px-3.5 rounded-xl bg-[#F8FAFC] border border-[#E8EDF3] focus-within:border-[#16845B] focus-within:bg-white transition">
+                <Lock size={16} className="text-[#9AA4B2] shrink-0" />
+                <input
+                  type={showDemoPass ? "text" : "password"}
+                  value={demoLoginPass}
+                  onChange={(e) => setDemoLoginPass(e.target.value)}
+                  placeholder="Ketik kata sandi apa saja..."
+                  className="w-full bg-transparent text-sm text-[#182230] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowDemoPass((v) => !v)}
+                  className="text-[#9AA4B2] hover:text-[#182230]"
+                >
+                  {showDemoPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="submit"
+                className="w-full h-11 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-sm font-bold shadow-xs transition"
+              >
+                Masuk sebagai Pemilik (Demo)
+              </button>
+              <button
+                type="button"
+                onClick={() => enterDemo("KASIR")}
+                className="w-full h-10 rounded-xl bg-[#EAF1FF] hover:bg-[#DCE8FF] text-[#477CCE] text-xs font-extrabold transition"
+              >
+                Masuk sebagai Kasir (Demo RBAC)
+              </button>
+            </div>
+          </form>
+
+          <p className="text-[11px] text-center text-[#778397] pt-2 border-t border-[#F0F3F7]">
+            Simulasi lokal 100% terpisah — tidak memerlukan login Google dan tidak terhubung ke toko asli.
+          </p>
+        </div>
+
+        <p className="mt-6 text-center text-[11px] text-[#9AA4B2]">
+          SembakoSmart V1.0 · Interactive Sandbox Demo
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#F6F8FB] text-[#182230] flex flex-col">
       {/* Top Interactive Demo Sandbox Banner */}
@@ -775,13 +900,6 @@ export default function InteractiveDemoPage() {
             >
               <RotateCcw size={12} /> Reset
             </button>
-
-            <Link
-              href="/sign-in"
-              className="px-2.5 py-1.5 rounded-lg bg-white text-[#0F172A] hover:bg-[#E2E8F0] text-[11px] font-extrabold inline-flex items-center gap-1 transition"
-            >
-              <Lock size={11} /> Portal Toko Asli
-            </Link>
           </div>
         </div>
       </div>
@@ -853,6 +971,18 @@ export default function InteractiveDemoPage() {
               </div>
               <ChevronRight size={14} className="text-[#9AA4B2] shrink-0" />
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsDemoLoggedIn(false);
+                setToast("");
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-[#FEE2E2] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626] text-xs font-bold transition"
+            >
+              <LogOut size={14} /> Keluar Akun (Demo)
+            </button>
+
             <div className="text-center text-[10px] font-semibold tracking-[0.12em] text-[#9AA4B2]">
               SEMBAKOSMART · V1.0 (DEMO)
             </div>

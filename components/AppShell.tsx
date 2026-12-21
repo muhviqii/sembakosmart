@@ -57,6 +57,7 @@ interface AuthUser {
   name: string;
   role: "ADMIN" | "KASIR";
   status?: "ACTIVE" | "PENDING" | "SUSPENDED";
+  authSource?: "local" | "clerk";
   email?: string;
 }
 
@@ -203,7 +204,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await signOut({ redirectUrl: "/sign-in" });
+      await fetch("/api/auth/owner-logout", { method: "POST" }).catch(() => {});
+      if (currentUser?.authSource === "clerk") {
+        await signOut({ redirectUrl: "/sign-in" });
+      } else {
+        router.replace("/sign-in");
+        router.refresh();
+      }
     } finally {
       setLoggingOut(false);
     }
@@ -542,7 +549,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
-            {/* Clerk User Profile + Role Badge */}
+            {/* User Profile + Role Badge */}
             <div className="flex items-center gap-2.5 pl-1">
               <div className="hidden sm:block text-right leading-tight">
                 <div className="text-[13px] font-bold text-[#182230] max-w-[150px] truncate">
@@ -552,13 +559,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   {displayRole}
                 </div>
               </div>
-              <UserButton
-                appearance={{
-                  elements: {
-                    avatarBox: "w-9 h-9",
-                  },
-                }}
-              />
+              {currentUser?.authSource === "local" ? (
+                <div
+                  title={`${displayName} (${displayRole})`}
+                  className="w-9 h-9 rounded-full bg-[#16845B] text-white text-xs font-extrabold flex items-center justify-center shadow-2xs"
+                >
+                  MS
+                </div>
+              ) : (
+                <UserButton
+                  appearance={{
+                    elements: {
+                      avatarBox: "w-9 h-9",
+                    },
+                  }}
+                />
+              )}
             </div>
           </div>
         </header>

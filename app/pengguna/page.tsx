@@ -289,17 +289,17 @@ export default function UsersPage() {
         </div>
       )}
 
-      {/* Permintaan Akun Karyawan Baru (Menunggu Persetujuan Pemilik) */}
+      {/* Permintaan Akun Karyawan Baru (Konfirmasi Gmail oleh Mas Syarif) */}
       {pendingUsers.length > 0 && (
         <div className="bg-[#FFF7ED] border border-[#FDBA74]/70 rounded-2xl p-5 space-y-3">
           <div className="flex items-center gap-2 text-[#9A3412]">
             <Clock size={16} />
             <h2 className="text-sm font-extrabold">
-              Permintaan Akun Baru Menunggu Persetujuan ({pendingUsers.length})
+              Konfirmasi Gmail Karyawan Baru ({pendingUsers.length})
             </h2>
           </div>
           <p className="text-xs text-[#9A3412]/90">
-            Akun di bawah mendaftar mandiri dan belum dapat mengakses toko sampai Anda menyetujuinya sebagai Kasir.
+            Pastikan Gmail di bawah benar-benar milik karyawan Toko Sembako Berkah Jaya sebelum menyetujuinya sebagai Kasir.
           </p>
           <div className="space-y-2">
             {pendingUsers.map((u) => (
@@ -699,18 +699,27 @@ export default function UsersPage() {
                 <label className="block text-xs font-bold text-[#182230] mb-1">
                   Peran (Role)
                 </label>
-                <div className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm font-semibold text-[#182230] flex items-center justify-between">
-                  <span>
-                    {editingUser?.role === "ADMIN"
-                      ? "Pemilik Utama (ADMIN)"
-                      : "Kasir (KASIR)"}
-                  </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E8F7EF] text-[#16845B]">
-                    Khusus 1 Pemilik
-                  </span>
-                </div>
+                {editingUser &&
+                (editingUser.username.toLowerCase() === "admin" ||
+                  editingUser.username.toLowerCase() === "syarif") ? (
+                  <div className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm font-semibold text-[#182230] flex items-center justify-between">
+                    <span>Pemilik Utama (ADMIN)</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E8F7EF] text-[#16845B]">
+                      Pemilik Utama
+                    </span>
+                  </div>
+                ) : (
+                  <select
+                    value={formRole}
+                    onChange={(e) => setFormRole(e.target.value as "ADMIN" | "KASIR")}
+                    className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-white text-sm"
+                  >
+                    <option value="KASIR">Kasir (KASIR) — Default Karyawan</option>
+                    <option value="ADMIN">Pemilik Toko (ADMIN) — Diangkat oleh Mas Syarif</option>
+                  </select>
+                )}
                 <p className="text-[11px] text-[#778397] mt-1">
-                  Sistem dikunci khusus 1 Pemilik Toko (Kang Syarif); seluruh karyawan lainnya berperan sebagai Kasir.
+                  Karyawan otomatis menjadi Kasir kecuali Mas Syarif mengangkatnya menjadi Pemilik Toko.
                 </p>
               </div>
 
