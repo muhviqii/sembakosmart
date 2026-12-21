@@ -1,8 +1,6 @@
 name: Build Android APK (Capacitor)
 
 on:
-  push:
-    branches: [main, bayu]
   workflow_dispatch:
     inputs:
       server_url:
@@ -34,7 +32,7 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install dependencies
-        run: npm ci
+        run: npm install
 
       - name: Sync Capacitor Android project
         env:
