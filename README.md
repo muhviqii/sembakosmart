@@ -122,11 +122,11 @@ SembakoSmart supports mobile access in two ways:
 
 ## Team & Credits
 
-Developed as a real-world Software Engineering (*Rekayasa Perangkat Lunak*) client delivery project for **Toko Sembako Berkah Jaya** (Owner: Mr. Syarif) at **Universitas Mercu Buana — Informatics Engineering**:
+Developed as a real-world retail software delivery project for **Toko Sembako Berkah Jaya** (Owner: Mr. Syarif):
 
-- **Bayu Samudra B** (`41525010020`) — Product Owner & Client Lead ([GitHub](https://github.com/bayusamudrab08-a11y))
-- **Muhamad Viqi** (`41525010106`) — Scrum Master & Backend Lead ([GitHub](https://github.com/muhviqii))
-- **Muhammad Hafiz Azvi** (`41525010108`) — Full-Stack & Mobile Developer
+- **Bayu Samudra B** ([@bayusamudrab08-a11y](https://github.com/bayusamudrab08-a11y)) — Project Manager & Full-Stack / Backend Lead
+- **Muhamad Viqi** ([@muhviqii](https://github.com/muhviqii)) — Front-End & Mobile App Developer
+- **Muhammad Hafiz Azvi** ([@muhammadhafizazvi-a11y](https://github.com/muhammadhafizazvi-a11y)) — UI/UX Designer
 
 ---
 
