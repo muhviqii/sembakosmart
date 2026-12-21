@@ -37,8 +37,8 @@
 
 ### 1. Clone & Install Dependencies
 ```bash
-git clone https://github.com/bayusamudrab08-a11y/SembakoSmart.git
-cd SembakoSmart
+git clone https://github.com/bayusamudrab08-a11y/Sembako-Smart.git
+cd Sembako-Smart
 npm install
 ```
 
