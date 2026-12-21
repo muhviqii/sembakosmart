@@ -440,15 +440,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className="lg:pl-[252px] min-h-screen flex flex-col">
         {/* Sticky Topbar */}
         <header className="sticky top-0 z-20 h-[70px] lg:h-[74px] bg-white/95 backdrop-blur-md border-b border-[#E8EDF3] px-4 md:px-7 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl border border-[#E8EDF3] text-[#637083] hover:bg-[#F6F8FB]"
-              aria-label="Buka navigasi"
-            >
-              <Menu size={18} />
-            </button>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="lg:hidden w-8 h-8 rounded-lg bg-[#16845B] text-white font-extrabold text-sm flex items-center justify-center shadow-2xs shrink-0">
+              S
+            </div>
             <div className="flex items-center gap-2 text-[13px] truncate">
               <span className="text-[#9AA4B2] hidden sm:inline">SembakoSmart</span>
               <span className="text-[#CBD5E1] hidden sm:inline">/</span>
@@ -619,8 +614,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E8EDF3] px-2 py-1.5 grid grid-cols-5 gap-1">
+      {/* Mobile Bottom Navigation (always centered & evenly distributed) */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E8EDF3] px-3 py-1.5 flex items-center justify-around gap-1">
         {visibleNavItems.slice(0, 4).map((item) => {
           const Icon = item.icon;
           const isActive = activeItem.href === item.href;
@@ -628,19 +623,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold transition ${
+              className={`flex-1 max-w-[104px] flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-[11px] font-semibold transition ${
                 isActive ? "text-[#16845B] bg-[#E8F7EF]" : "text-[#778397]"
               }`}
             >
               <Icon size={18} />
-              <span className="mt-0.5 truncate">{item.shortLabel}</span>
+              <span className="mt-0.5 truncate max-w-full">{item.shortLabel}</span>
             </Link>
           );
         })}
         <button
           type="button"
           onClick={() => setMobileMenuOpen(true)}
-          className="flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-[#778397]"
+          className="flex-1 max-w-[104px] flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-[11px] font-semibold text-[#778397]"
         >
           <Menu size={18} />
           <span className="mt-0.5">Lainnya</span>

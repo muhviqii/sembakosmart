@@ -331,11 +331,13 @@ export default function InteractiveDemoPage() {
 
   return (
     <div className="min-h-screen bg-[#F6F8FB] text-[#182230]">
-      {/* Thin Top Sandbox Switcher Bar (Zero links to Mas Syarif's private portal!) */}
-      <div className="sticky top-0 z-40 h-[44px] bg-[#0F172A] text-white border-b border-white/10 px-4 flex items-center justify-between gap-2">
+      {/* Thin Single-Row Top Sandbox Switcher Bar (never wraps on mobile!) */}
+      <div className="sticky top-0 z-40 h-[44px] bg-[#0F172A] text-white border-b border-white/10 px-3 sm:px-4 flex items-center justify-between gap-2 overflow-hidden">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#16845B] text-[10px] font-extrabold tracking-wider uppercase shrink-0">
-            <Sparkles size={11} /> Mode Demo Sandbox
+          <span className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-0.5 rounded-full bg-[#16845B] text-[10px] font-extrabold tracking-wider uppercase shrink-0">
+            <Sparkles size={11} />
+            <span className="sm:hidden">Demo</span>
+            <span className="hidden sm:inline">Mode Demo Sandbox</span>
           </span>
           <span className="text-[11px] text-[#CBD5E1] hidden md:inline truncate">
             Tampilan &amp; fungsi 100% sama dengan aplikasi asli · Data simulasi lokal (terpisah dari toko asli).
@@ -350,7 +352,8 @@ export default function InteractiveDemoPage() {
                 role === "ADMIN" ? "bg-[#16845B] text-white" : "text-[#CBD5E1] hover:text-white"
               }`}
             >
-              Pemilik (ADMIN)
+              <span className="sm:hidden">Pemilik</span>
+              <span className="hidden sm:inline">Pemilik (ADMIN)</span>
             </button>
             <button
               type="button"
@@ -359,15 +362,18 @@ export default function InteractiveDemoPage() {
                 role === "KASIR" ? "bg-[#477CCE] text-white" : "text-[#CBD5E1] hover:text-white"
               }`}
             >
-              Kasir (KASIR)
+              <span className="sm:hidden">Kasir</span>
+              <span className="hidden sm:inline">Kasir (KASIR)</span>
             </button>
           </div>
           <button
             type="button"
             onClick={handleResetDemo}
             className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold inline-flex items-center gap-1 transition"
+            aria-label="Reset Demo"
           >
-            <RotateCcw size={11} /> Reset
+            <RotateCcw size={11} />
+            <span className="hidden sm:inline">Reset</span>
           </button>
         </div>
       </div>
@@ -524,14 +530,10 @@ export default function InteractiveDemoPage() {
       {/* Main Content Area (100% identical to AppShell) */}
       <div className="lg:pl-[252px] min-h-[calc(100vh-44px)] flex flex-col">
         <header className="sticky top-[44px] z-20 h-[70px] lg:h-[74px] bg-white/95 backdrop-blur-md border-b border-[#E8EDF3] px-4 md:px-7 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl border border-[#E8EDF3] text-[#637083] hover:bg-[#F6F8FB]"
-            >
-              <Menu size={18} />
-            </button>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="lg:hidden w-8 h-8 rounded-lg bg-[#16845B] text-white font-extrabold text-sm flex items-center justify-center shadow-2xs shrink-0">
+              S
+            </div>
             <div className="flex items-center gap-2 text-[13px] truncate">
               <span className="text-[#9AA4B2] hidden sm:inline">SembakoSmart</span>
               <span className="text-[#CBD5E1] hidden sm:inline">/</span>
@@ -715,8 +717,8 @@ export default function InteractiveDemoPage() {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E8EDF3] px-2 py-1.5 grid grid-cols-5 gap-1">
+      {/* Mobile Bottom Navigation (always centered & evenly distributed) */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E8EDF3] px-3 py-1.5 flex items-center justify-around gap-1">
         {visibleNavItems.slice(0, 4).map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.key;
@@ -725,19 +727,19 @@ export default function InteractiveDemoPage() {
               key={item.key}
               type="button"
               onClick={() => navigateDemo(item.key)}
-              className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold transition ${
+              className={`flex-1 max-w-[104px] flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-[11px] font-semibold transition ${
                 isActive ? "text-[#16845B] bg-[#E8F7EF]" : "text-[#778397]"
               }`}
             >
               <Icon size={18} />
-              <span className="mt-0.5 truncate">{item.shortLabel}</span>
+              <span className="mt-0.5 truncate max-w-full">{item.shortLabel}</span>
             </button>
           );
         })}
         <button
           type="button"
           onClick={() => setMobileMenuOpen(true)}
-          className="flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-[#778397]"
+          className="flex-1 max-w-[104px] flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-[11px] font-semibold text-[#778397]"
         >
           <Menu size={18} />
           <span className="mt-0.5">Lainnya</span>
