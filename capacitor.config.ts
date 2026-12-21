@@ -1,6 +1,6 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
-const serverUrl = process.env.CAPACITOR_SERVER_URL || "http://192.168.1.3:3000";
+const serverUrl = process.env.CAPACITOR_SERVER_URL || "https://sembako-smart.vercel.app";
 
 const config: CapacitorConfig = {
   appId: "com.sembakosmart.berkahjaya",
