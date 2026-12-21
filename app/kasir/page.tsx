@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Search,
   Plus,
@@ -12,16 +13,17 @@ import {
   CreditCard,
   CheckCircle2,
   Printer,
+  MessageCircle,
   X,
   ShoppingCart,
 } from "lucide-react";
 import {
-  DEMO_PRODUCTS,
+  buildWhatsAppReceiptUrl,
   formatRupiah,
   getInitials,
   getProductStatus,
   inferUnit,
-} from "@/lib/demo-data";
+} from "@/lib/format";
 
 type PaymentMethod = "CASH" | "QRIS" | "DEBIT";
 
@@ -37,6 +39,12 @@ interface ProductItem {
   unit: string;
 }
 
+interface CashierUser {
+  id: string;
+  name: string;
+  role: string;
+}
+
 interface CartItem {
   productId: string;
   name: string;
@@ -48,6 +56,7 @@ interface CartItem {
 
 interface ReceiptData {
   invoiceNumber: string;
+  cashierName: string;
   items: CartItem[];
   subtotal: number;
   discount: number;
@@ -66,8 +75,10 @@ const PAYMENT_OPTIONS: { key: PaymentMethod; label: string; icon: React.ElementT
 
 export default function KasirPage() {
   const [products, setProducts] = useState<ProductItem[]>([]);
+  const [cashiers, setCashiers] = useState<CashierUser[]>([]);
+  const [selectedCashierId, setSelectedCashierId] = useState<string>("");
   const [loading, setLoading] = useState(true);
-  const [isDemo, setIsDemo] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Semua");
@@ -80,82 +91,66 @@ export default function KasirPage() {
   const [paidInput, setPaidInput] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
-  const [previewInvoice] = useState(() => `TRX-${Math.floor(1000 + Math.random() * 9000)}`);
 
   useEffect(() => {
     let active = true;
-    async function fetchProducts() {
+    async function fetchInitial() {
       try {
-        const res = await fetch("/api/products");
-        if (!res.ok) throw new Error("API error");
-        const raw = await res.json();
+        const [resProd, resUsers] = await Promise.all([
+          fetch("/api/products", { cache: "no-store" }),
+          fetch("/api/users", { cache: "no-store" }),
+        ]);
+
         if (!active) return;
-        if (Array.isArray(raw) && raw.length > 0) {
-          const mapped: ProductItem[] = raw.map(
-            (p: {
-              id: string;
-              name: string;
-              sku?: string | null;
-              barcode?: string | null;
-              sellPrice: number;
-              stock: number;
-              minStock?: number;
-              category?: { name: string } | null;
-            }) => ({
-              id: p.id,
-              name: p.name,
-              sku: p.sku || null,
-              barcode: p.barcode || null,
-              categoryName: p.category?.name || "Umum",
-              sellPrice: Number(p.sellPrice || 0),
-              stock: Number(p.stock || 0),
-              minStock: Number(p.minStock || 5),
-              unit: inferUnit(p.name, p.category?.name),
-            })
-          );
-          setProducts(mapped);
-          setIsDemo(false);
-        } else {
-          setProducts(
-            DEMO_PRODUCTS.map((p) => ({
-              id: p.id,
-              name: p.name,
-              sku: p.sku,
-              barcode: p.barcode,
-              categoryName: p.categoryName,
-              sellPrice: p.sellPrice,
-              stock: p.stock,
-              minStock: p.minStock,
-              unit: p.unit,
-            }))
-          );
-          setIsDemo(true);
+
+        if (resProd.ok) {
+          const raw = await resProd.json();
+          if (Array.isArray(raw)) {
+            const mapped: ProductItem[] = raw.map(
+              (p: {
+                id: string;
+                name: string;
+                sku?: string | null;
+                barcode?: string | null;
+                sellPrice: number;
+                stock: number;
+                minStock?: number;
+                category?: { name: string } | null;
+              }) => ({
+                id: p.id,
+                name: p.name,
+                sku: p.sku || null,
+                barcode: p.barcode || null,
+                categoryName: p.category?.name || "Umum",
+                sellPrice: Number(p.sellPrice || 0),
+                stock: Number(p.stock || 0),
+                minStock: Number(p.minStock || 5),
+                unit: inferUnit(p.name, p.category?.name),
+              })
+            );
+            setProducts(mapped);
+          }
         }
-      } catch {
-        if (!active) return;
-        setProducts(
-          DEMO_PRODUCTS.map((p) => ({
-            id: p.id,
-            name: p.name,
-            sku: p.sku,
-            barcode: p.barcode,
-            categoryName: p.categoryName,
-            sellPrice: p.sellPrice,
-            stock: p.stock,
-            minStock: p.minStock,
-            unit: p.unit,
-          }))
-        );
-        setIsDemo(true);
+
+        if (resUsers.ok) {
+          const userData = await resUsers.json();
+          const list: CashierUser[] = userData.users || [];
+          setCashiers(list);
+          if (list.length > 0) {
+            setSelectedCashierId((prev) => prev || list[0].id);
+          }
+        }
+      } catch (err) {
+        console.error("Gagal memuat katalog kasir:", err);
       } finally {
         if (active) setLoading(false);
       }
     }
-    fetchProducts();
+    fetchInitial();
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshKey]);
 
   const categories = useMemo(() => {
     const unique = Array.from(new Set(products.map((p) => p.categoryName)));
@@ -242,45 +237,37 @@ export default function KasirPage() {
 
     setSubmitting(true);
     try {
-      let invoiceNumber = previewInvoice;
-      if (!isDemo) {
-        const res = await fetch("/api/transactions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            items: cart.map((item) => ({
-              productId: item.productId,
-              quantity: item.quantity,
-              price: item.price,
-            })),
-            totalAmount,
-            paidAmount: paidNum,
-            changeAmount,
-            paymentMethod,
-          }),
-        });
+      const res = await fetch("/api/transactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: cart.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+            price: item.price,
+          })),
+          totalAmount,
+          paidAmount: paidNum,
+          changeAmount,
+          paymentMethod,
+          cashierId: selectedCashierId || undefined,
+        }),
+      });
 
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          alert(err.error || "Gagal menyimpan transaksi ke database.");
-          setSubmitting(false);
-          return;
-        }
-
-        const data = await res.json();
-        invoiceNumber = data?.transaction?.invoiceNumber || invoiceNumber;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.error || "Gagal menyimpan transaksi ke database.");
+        return;
       }
 
-      // Perbarui stok lokal
-      setProducts((prev) =>
-        prev.map((p) => {
-          const sold = cart.find((c) => c.productId === p.id);
-          return sold ? { ...p, stock: Math.max(0, p.stock - sold.quantity) } : p;
-        })
-      );
+      const activeCashier =
+        data?.transaction?.cashier?.name ||
+        cashiers.find((c) => c.id === selectedCashierId)?.name ||
+        "Kasir";
 
       setReceipt({
-        invoiceNumber,
+        invoiceNumber: data?.transaction?.invoiceNumber || "TRX",
+        cashierName: activeCashier,
         items: [...cart],
         subtotal,
         discount,
@@ -293,8 +280,9 @@ export default function KasirPage() {
       setPaymentModalOpen(false);
       setCart([]);
       setDiscount(0);
+      setRefreshKey((k) => k + 1);
     } catch {
-      alert("Terjadi kesalahan saat memproses transaksi.");
+      alert("Terjadi kesalahan jaringan saat menyimpan transaksi.");
     } finally {
       setSubmitting(false);
     }
@@ -312,26 +300,32 @@ export default function KasirPage() {
             Kasir / POS
           </h1>
           <p className="text-[13px] text-[#778397] mt-1">
-            Pilih produk dan selesaikan pembayaran.
-            {isDemo && (
-              <span className="ml-2 inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF3DF] text-[#B87316]">
-                Mode Demo
-              </span>
-            )}
+            Pilih produk yang tersedia, hitung total, dan simpan transaksi langsung ke database.
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-[#E8EDF3] text-xs font-bold text-[#182230] self-start sm:self-auto">
-          <span className="text-[#778397] font-medium">Transaksi</span>
-          <span>#{previewInvoice}</span>
-        </div>
+        {cashiers.length > 0 && (
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <span className="text-xs font-semibold text-[#778397]">Kasir:</span>
+            <select
+              value={selectedCashierId}
+              onChange={(e) => setSelectedCashierId(e.target.value)}
+              className="h-10 px-3 rounded-xl bg-white border border-[#E8EDF3] text-xs font-bold text-[#182230]"
+            >
+              {cashiers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Main 2-Column Layout */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Kiri: Katalog Produk */}
         <div className="xl:col-span-8 bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs p-5 space-y-5">
-          {/* Search & Category Select */}
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">
               <Search
@@ -340,7 +334,7 @@ export default function KasirPage() {
               />
               <input
                 type="text"
-                placeholder="Cari nama atau kode produk..."
+                placeholder="Cari nama, SKU, atau barcode produk..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full h-11 pl-10 pr-4 rounded-xl bg-[#F8FAFC] border border-[#E8EDF3] text-[13px] text-[#182230] placeholder:text-[#9AA4B2] focus:bg-white focus:border-[#16845B] focus:outline-none transition"
@@ -360,14 +354,22 @@ export default function KasirPage() {
             </select>
           </div>
 
-          {/* Grid Produk */}
           {loading ? (
             <div className="py-16 text-center text-xs text-[#778397]">
-              Memuat katalog produk...
+              Memuat katalog produk dari database...
             </div>
           ) : filteredProducts.length === 0 ? (
-            <div className="py-16 text-center text-xs text-[#778397]">
-              Produk tidak ditemukan. Coba kata kunci lain.
+            <div className="py-16 text-center space-y-3">
+              <p className="text-sm font-bold text-[#182230]">Belum ada produk ditemukan</p>
+              <p className="text-xs text-[#778397]">
+                Tambahkan barang di menu Data Produk untuk mulai berjualan.
+              </p>
+              <Link
+                href="/produk"
+                className="inline-flex h-10 px-4 rounded-xl bg-[#16845B] text-white text-xs font-bold items-center"
+              >
+                Buka Data Produk
+              </Link>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -382,15 +384,18 @@ export default function KasirPage() {
                     onClick={() => !outOfStock && addToCart(prod)}
                     className={`rounded-2xl border p-4 flex flex-col justify-between transition ${
                       outOfStock
-                        ? "opacity-60 cursor-not-allowed border-[#E8EDF3] bg-[#FAFBFD]"
+                        ? "border-[#E8EDF3] bg-[#FAFBFD]"
                         : inCart
                         ? "cursor-pointer border-[#16845B] bg-white shadow-sm"
                         : "cursor-pointer border-[#E8EDF3] bg-white hover:border-[#16845B]/50 hover:shadow-sm"
                     }`}
                   >
-                    {/* Visual Initial Box */}
                     <div className="relative h-24 rounded-xl bg-[#F3F8F5] flex items-center justify-center mb-3.5">
-                      <span className="text-lg font-extrabold tracking-tight text-[#16845B]">
+                      <span
+                        className={`text-lg font-extrabold tracking-tight ${
+                          outOfStock ? "text-[#9AA4B2]" : "text-[#16845B]"
+                        }`}
+                      >
                         {getInitials(prod.name)}
                       </span>
                       <span
@@ -420,7 +425,6 @@ export default function KasirPage() {
                       )}
                     </div>
 
-                    {/* Product Info */}
                     <div>
                       <h3 className="text-[13px] font-bold text-[#182230] line-clamp-1">
                         {prod.name}
@@ -430,25 +434,34 @@ export default function KasirPage() {
                       </p>
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-[#F0F3F7] flex items-center justify-between">
+                    <div className="mt-4 pt-3 border-t border-[#F0F3F7] flex items-center justify-between gap-2">
                       <div>
                         <span className="text-[13px] font-extrabold text-[#16845B]">
                           {formatRupiah(prod.sellPrice)}
                         </span>
                         <span className="text-[11px] text-[#9AA4B2]">/{prod.unit}</span>
                       </div>
-                      <button
-                        type="button"
-                        disabled={outOfStock}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          addToCart(prod);
-                        }}
-                        className="w-8 h-8 rounded-lg bg-[#E8F7EF] text-[#16845B] hover:bg-[#16845B] hover:text-white flex items-center justify-center transition disabled:opacity-40"
-                        aria-label={`Tambah ${prod.name}`}
-                      >
-                        <Plus size={15} />
-                      </button>
+                      {outOfStock ? (
+                        <Link
+                          href={`/pembelian?productId=${prod.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#FFF3DF] text-[#B87316] text-[11px] font-bold hover:underline"
+                        >
+                          Restock
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            addToCart(prod);
+                          }}
+                          className="w-8 h-8 rounded-lg bg-[#E8F7EF] text-[#16845B] hover:bg-[#16845B] hover:text-white flex items-center justify-center transition"
+                          aria-label={`Tambah ${prod.name}`}
+                        >
+                          <Plus size={15} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -457,14 +470,12 @@ export default function KasirPage() {
           )}
         </div>
 
-        {/* Kanan: Panel Keranjang (UX-01 Sticky Summary) */}
+        {/* Kanan: Panel Keranjang */}
         <div className="xl:col-span-4 bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs p-5 xl:sticky xl:top-[94px] flex flex-col">
           <div className="flex items-start justify-between pb-4 border-b border-[#E8EDF3]">
             <div>
               <h2 className="text-[15px] font-bold text-[#182230]">Keranjang</h2>
-              <p className="text-xs text-[#778397] mt-0.5">
-                {cart.length} jenis produk
-              </p>
+              <p className="text-xs text-[#778397] mt-0.5">{cart.length} jenis produk</p>
             </div>
             {cart.length > 0 && (
               <button
@@ -477,13 +488,14 @@ export default function KasirPage() {
             )}
           </div>
 
-          {/* Daftar Item Keranjang */}
           <div className="py-4 space-y-3 max-h-[340px] overflow-y-auto">
             {cart.length === 0 ? (
               <div className="py-10 text-center text-[#9AA4B2]">
                 <ShoppingCart size={32} className="mx-auto mb-2 opacity-40" />
                 <p className="text-xs">Belum ada barang di keranjang.</p>
-                <p className="text-[11px] mt-1">Klik produk di sebelah kiri untuk menambahkan.</p>
+                <p className="text-[11px] mt-1">
+                  Klik produk berstok di sebelah kiri untuk mulai transaksi.
+                </p>
               </div>
             ) : (
               cart.map((item) => (
@@ -543,7 +555,6 @@ export default function KasirPage() {
             )}
           </div>
 
-          {/* Ringkasan Subtotal / Diskon / Total */}
           <div className="pt-4 border-t border-[#E8EDF3] space-y-2.5">
             <div className="flex justify-between text-xs text-[#778397]">
               <span>Subtotal</span>
@@ -581,7 +592,7 @@ export default function KasirPage() {
         </div>
       </div>
 
-      {/* Modal Konfirmasi Pembayaran */}
+      {/* Modal Pembayaran */}
       {paymentModalOpen && (
         <div className="fixed inset-0 z-50 bg-[#182230]/45 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#E8EDF3] space-y-5">
@@ -698,12 +709,11 @@ export default function KasirPage() {
               <div className="w-14 h-14 rounded-full bg-[#E8F7EF] text-[#16845B] flex items-center justify-center mx-auto mb-3">
                 <CheckCircle2 size={32} />
               </div>
-              <h3 className="text-base font-extrabold text-[#182230]">
-                Transaksi Berhasil!
-              </h3>
+              <h3 className="text-base font-extrabold text-[#182230]">Transaksi Tersimpan!</h3>
               <p className="text-xs text-[#778397] mt-0.5">
                 Toko Sembako Berkah Jaya · {receipt.invoiceNumber}
               </p>
+              <p className="text-[11px] text-[#9AA4B2]">Kasir: {receipt.cashierName}</p>
             </div>
 
             <div className="bg-[#FAFBFD] border border-[#E8EDF3] rounded-xl p-4 space-y-2 text-xs">
@@ -737,14 +747,36 @@ export default function KasirPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="h-10 rounded-xl border border-[#E8EDF3] text-xs font-bold text-[#182230] hover:bg-[#F6F8FB] flex items-center justify-center gap-1.5"
+                className="h-10 rounded-xl border border-[#E8EDF3] text-xs font-bold text-[#182230] hover:bg-[#F6F8FB] flex items-center justify-center gap-1"
               >
-                <Printer size={14} /> Cetak Struk
+                <Printer size={14} /> Cetak
               </button>
+              <a
+                href={buildWhatsAppReceiptUrl({
+                  invoiceNumber: receipt.invoiceNumber,
+                  cashierName: receipt.cashierName,
+                  paymentMethod: receipt.paymentMethod,
+                  items: receipt.items.map((i) => ({
+                    name: i.name,
+                    quantity: i.quantity,
+                    price: i.price,
+                    subtotal: i.price * i.quantity,
+                  })),
+                  totalAmount: receipt.totalAmount,
+                  paidAmount: receipt.paidAmount,
+                  changeAmount: receipt.changeAmount,
+                  createdAt: receipt.createdAt,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-10 rounded-xl bg-[#25D366]/15 text-[#128C7E] hover:bg-[#25D366]/25 text-xs font-bold flex items-center justify-center gap-1"
+              >
+                <MessageCircle size={14} /> WA
+              </a>
               <button
                 type="button"
                 onClick={() => setReceipt(null)}

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Download,
   Archive,
@@ -8,37 +9,56 @@ import {
   CheckCircle2,
   ChevronRight,
   Printer,
+  MessageCircle,
   X,
 } from "lucide-react";
-import { DEMO_SALES, DemoSale, formatRupiah } from "@/lib/demo-data";
+import { buildWhatsAppReceiptUrl, formatRupiah } from "@/lib/format";
+
+interface SaleItemRecord {
+  productId: string;
+  name: string;
+  quantity: number;
+  price: number;
+  subtotal: number;
+}
+
+interface SaleRecord {
+  id: string;
+  invoiceNumber: string;
+  totalAmount: number;
+  paidAmount: number;
+  changeAmount: number;
+  paymentMethod: string;
+  cashierName: string;
+  createdAt: string;
+  items: SaleItemRecord[];
+}
 
 export default function LaporanPage() {
-  const [sales, setSales] = useState<DemoSale[]>([]);
+  const [sales, setSales] = useState<SaleRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isDemo, setIsDemo] = useState(false);
 
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [methodFilter, setMethodFilter] = useState<"ALL" | "CASH" | "QRIS" | "DEBIT">("ALL");
-  const [selectedSale, setSelectedSale] = useState<DemoSale | null>(null);
+  const [selectedSale, setSelectedSale] = useState<SaleRecord | null>(null);
 
   useEffect(() => {
     let active = true;
     async function loadReports() {
-      setLoading(true);
       try {
         const params = new URLSearchParams();
         if (startDate) params.set("startDate", startDate);
         if (endDate) params.set("endDate", endDate);
         const query = params.toString() ? `?${params.toString()}` : "";
 
-        const res = await fetch(`/api/reports/sales${query}`);
+        const res = await fetch(`/api/reports/sales${query}`, { cache: "no-store" });
         if (!res.ok) throw new Error("API error");
         const raw = await res.json();
         if (!active) return;
 
-        if (Array.isArray(raw) && raw.length > 0) {
-          const mapped: DemoSale[] = raw.map(
+        if (Array.isArray(raw)) {
+          const mapped: SaleRecord[] = raw.map(
             (s: {
               id: string;
               invoiceNumber: string;
@@ -74,15 +94,9 @@ export default function LaporanPage() {
             })
           );
           setSales(mapped);
-          setIsDemo(false);
-        } else {
-          setSales(DEMO_SALES);
-          setIsDemo(true);
         }
-      } catch {
-        if (!active) return;
-        setSales(DEMO_SALES);
-        setIsDemo(true);
+      } catch (err) {
+        console.error("Gagal memuat laporan:", err);
       } finally {
         if (active) setLoading(false);
       }
@@ -150,7 +164,6 @@ export default function LaporanPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-[10px] font-extrabold tracking-[0.14em] text-[#16845B] uppercase mb-1">
@@ -160,12 +173,7 @@ export default function LaporanPage() {
             Laporan Penjualan
           </h1>
           <p className="text-[13px] text-[#778397] mt-1">
-            Tinjau performa penjualan dan unduh laporan.
-            {isDemo && (
-              <span className="ml-2 inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF3DF] text-[#B87316]">
-                Mode Demo
-              </span>
-            )}
+            Tinjau performa penjualan nyata dari Kasir / POS dan unduh laporan CSV.
           </p>
         </div>
 
@@ -191,10 +199,10 @@ export default function LaporanPage() {
             </div>
           </div>
           <div className="mt-3 text-2xl font-extrabold text-[#182230]">
-            {formatRupiah(totalRevenue)}
+            {loading ? "..." : formatRupiah(totalRevenue)}
           </div>
-          <p className="mt-1.5 text-xs font-semibold text-[#16845B]">
-            Data terbaru hari ini
+          <p className="mt-1.5 text-xs font-medium text-[#778397]">
+            Berdasarkan filter aktif
           </p>
         </div>
 
@@ -208,10 +216,10 @@ export default function LaporanPage() {
             </div>
           </div>
           <div className="mt-3 text-2xl font-extrabold text-[#182230]">
-            {filteredSales.length}
+            {loading ? "..." : filteredSales.length}
           </div>
           <p className="mt-1.5 text-xs font-medium text-[#778397]">
-            Diperbarui otomatis
+            Tersimpan di database
           </p>
         </div>
 
@@ -225,9 +233,9 @@ export default function LaporanPage() {
             </div>
           </div>
           <div className="mt-3 text-2xl font-extrabold text-[#182230]">
-            {totalUnitsSold}
+            {loading ? "..." : totalUnitsSold}
           </div>
-          <p className="mt-1.5 text-xs font-semibold text-[#16845B]">
+          <p className="mt-1.5 text-xs font-medium text-[#778397]">
             Unit terjual pada periode
           </p>
         </div>
@@ -308,8 +316,19 @@ export default function LaporanPage() {
                 </tr>
               ) : filteredSales.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-12 text-center text-[#778397]">
-                    Tidak ada transaksi pada filter yang dipilih.
+                  <td colSpan={7} className="px-6 py-12 text-center">
+                    <p className="text-sm font-bold text-[#182230]">
+                      Belum ada transaksi penjualan
+                    </p>
+                    <p className="text-xs text-[#778397] mt-1">
+                      Transaksi yang diselesaikan di Kasir / POS akan otomatis muncul di sini.
+                    </p>
+                    <Link
+                      href="/kasir"
+                      className="mt-4 inline-flex h-9 px-4 rounded-xl bg-[#16845B] text-white text-xs font-bold items-center"
+                    >
+                      Buka Kasir / POS
+                    </Link>
                   </td>
                 </tr>
               ) : (
@@ -409,14 +428,31 @@ export default function LaporanPage() {
               <span className="text-[#16845B]">{formatRupiah(selectedSale.totalAmount)}</span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="h-10 rounded-xl border border-[#E8EDF3] text-xs font-bold text-[#182230] flex items-center justify-center gap-1.5"
+                className="h-10 rounded-xl border border-[#E8EDF3] text-xs font-bold text-[#182230] flex items-center justify-center gap-1"
               >
                 <Printer size={14} /> Cetak
               </button>
+              <a
+                href={buildWhatsAppReceiptUrl({
+                  invoiceNumber: selectedSale.invoiceNumber,
+                  cashierName: selectedSale.cashierName,
+                  paymentMethod: selectedSale.paymentMethod,
+                  items: selectedSale.items,
+                  totalAmount: selectedSale.totalAmount,
+                  paidAmount: selectedSale.paidAmount,
+                  changeAmount: selectedSale.changeAmount,
+                  createdAt: new Date(selectedSale.createdAt).toLocaleString("id-ID"),
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-10 rounded-xl bg-[#25D366]/15 text-[#128C7E] text-xs font-bold flex items-center justify-center gap-1"
+              >
+                <MessageCircle size={14} /> WA
+              </a>
               <button
                 type="button"
                 onClick={() => setSelectedSale(null)}

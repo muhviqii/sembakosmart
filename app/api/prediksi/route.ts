@@ -4,50 +4,37 @@ import { prisma } from "@/lib/prisma";
 export async function GET() {
   try {
     const products = await prisma.product.findMany({
-      include: {
-        category: true,
-      },
+      include: { category: true },
+      orderBy: { stock: "asc" },
     });
 
-    // Batas waktu analisis histori penjualan (30 hari terakhir)
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
     const result = await Promise.all(
       products.map(async (product) => {
-        // Ambil total penjualan 30 hari terakhir dari StockMovement (tipe OUT)
         const salesData = await prisma.stockMovement.aggregate({
           where: {
             productId: product.id,
             type: "OUT",
             createdAt: { gte: thirtyDaysAgo },
           },
-          _sum: {
-            quantity: true,
-          },
+          _sum: { quantity: true },
         });
 
         const totalSold30Days = salesData._sum.quantity || 0;
-        
-        // Rata-rata penjualan per hari (30 hari)
         const avgDailySales = Number((totalSold30Days / 30).toFixed(1));
-        
-        // Prediksi kebutuhan 7 hari ke depan
         const prediksi7Hari = Math.ceil(avgDailySales * 7);
+        const safetyStock = Math.max(product.minStock, Math.ceil(avgDailySales * 3));
 
-        // Safety Stock (cadangan aman 3 hari penjualan)
-        const safetyStock = Math.ceil(avgDailySales * 3);
-
-        // Saran Restock = (Prediksi 7 Hari + Safety Stock) - Stok Saat Ini
         const currentStock = Number(product.stock);
-        const rawSaran = (prediksi7Hari + safetyStock) - currentStock;
-        const saranRestock = rawSaran > 0 ? rawSaran : 0;
+        const targetStock = Math.max(product.minStock * 2, prediksi7Hari + safetyStock);
+        const saranRestock = Math.max(0, targetStock - currentStock);
 
-        // Penentuan Status Urgensi
-        let statusUrgensi = "AMAN";
-        if (currentStock <= safetyStock) {
+        let statusUrgensi: "KRITIS" | "PERLU RESTOCK" | "AMAN" = "AMAN";
+        if (currentStock === 0 || currentStock <= Math.max(1, Math.floor(product.minStock * 0.5))) {
           statusUrgensi = "KRITIS";
-        } else if (currentStock < prediksi7Hari + safetyStock) {
+        } else if (currentStock <= product.minStock || currentStock < prediksi7Hari + safetyStock) {
           statusUrgensi = "PERLU RESTOCK";
         }
 
@@ -56,6 +43,7 @@ export async function GET() {
           nama: product.name,
           kategori: product.category?.name || "Umum",
           stokSaatIni: currentStock,
+          minStock: product.minStock,
           rataRataHari: avgDailySales,
           prediksi7Hari,
           saranRestock,

@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log("Mengisi data awal Toko Sembako Berkah Jaya...");
+  console.log("Menyiapkan data master awal Toko Sembako Berkah Jaya (0 transaksi / siap pakai)...");
 
   // 1. Profil Toko
   const store = await prisma.storeProfile.findFirst();
@@ -12,14 +12,14 @@ async function main() {
     await prisma.storeProfile.create({
       data: {
         name: "Toko Sembako Berkah Jaya",
-        address: "Cikarang Selatan, Setu",
+        address: "Jl. Setu - Serang Cibarusah, Cikarang Selatan",
         phone: "087875400070",
-        receiptNote: "Terima kasih telah berbelanja di Toko Berkah Jaya!",
+        receiptNote: "Terima kasih telah berbelanja di Toko Sembako Berkah Jaya!",
       },
     });
   }
 
-  // 2. Akun User (Pemilik & Kasir)
+  // 2. Akun Awal (Pemilik & Kasir)
   const adminPasswordHash = await bcrypt.hash("admin123", 10);
   const kasirPasswordHash = await bcrypt.hash("kasir123", 10);
 
@@ -35,17 +35,6 @@ async function main() {
   });
 
   await prisma.user.upsert({
-    where: { username: "admin" },
-    update: {},
-    create: {
-      username: "admin",
-      passwordHash: adminPasswordHash,
-      name: "Admin Sembako",
-      role: Role.ADMIN,
-    },
-  });
-
-  await prisma.user.upsert({
     where: { username: "kasir" },
     update: {},
     create: {
@@ -56,16 +45,17 @@ async function main() {
     },
   });
 
-  // 3. Kategori Produk (sesuai Mockup Figma & Kebutuhan Toko)
+  // 3. Kategori Sembako
   const categoryNames = [
     "Beras",
-    "Minyak",
     "Gula",
-    "Protein",
+    "Minyak",
     "Tepung",
-    "Makanan",
+    "Telur & Protein",
     "Minuman",
     "Bumbu",
+    "Makanan & Kerupuk",
+    "Gas & Kebutuhan Rumah",
   ];
 
   const categoryMap: Record<string, string> = {};
@@ -78,102 +68,57 @@ async function main() {
     categoryMap[name] = cat.id;
   }
 
-  // 4. Produk Demo Awal (sesuai Mockup Figma Toko Berkah Jaya)
-  const sampleProducts = [
-    {
-      name: "Beras Ramos Premium",
-      sku: "BRS-001",
-      barcode: "899000100001",
-      buyPrice: 13500,
-      sellPrice: 15000,
-      stock: 48,
-      minStock: 10,
-      category: "Beras",
-    },
-    {
-      name: "Minyak Goreng Kita 1L",
-      sku: "MYK-012",
-      barcode: "899000100012",
-      buyPrice: 15500,
-      sellPrice: 17500,
-      stock: 8,
-      minStock: 10,
-      category: "Minyak",
-    },
-    {
-      name: "Gula Pasir Gulaku",
-      sku: "GUL-008",
-      barcode: "899000100008",
-      buyPrice: 16000,
-      sellPrice: 18000,
-      stock: 5,
-      minStock: 10,
-      category: "Gula",
-    },
-    {
-      name: "Telur Ayam Negeri",
-      sku: "TLR-003",
-      barcode: "899000100003",
-      buyPrice: 26000,
-      sellPrice: 29000,
-      stock: 32,
-      minStock: 10,
-      category: "Protein",
-    },
-    {
-      name: "Tepung Terigu Segitiga",
-      sku: "TPG-022",
-      barcode: "899000100022",
-      buyPrice: 11500,
-      sellPrice: 13500,
-      stock: 2,
-      minStock: 8,
-      category: "Tepung",
-    },
-    {
-      name: "Mi Instan Goreng",
-      sku: "MIE-041",
-      barcode: "899000100041",
-      buyPrice: 2900,
-      sellPrice: 3500,
-      stock: 86,
-      minStock: 20,
-      category: "Makanan",
-    },
+  // 4. Supplier Utama (sesuai data mentah struk BANDAR TELUR)
+  const supplier = await prisma.supplier.findFirst({
+    where: { name: "BANDAR TELUR" },
+  });
+  if (!supplier) {
+    await prisma.supplier.create({
+      data: {
+        name: "BANDAR TELUR",
+        phone: "087875400070",
+        address: "Jl. Setu - Serang Cibarusah, Cikarang Barat",
+      },
+    });
+  }
+
+  // 5. Master 15 Produk dari Data Mentah Struk BANDAR TELUR
+  // Catatan: stok awal = 0 & transaksi = 0 (belum ada omzet/penghasilan, siap diisi stok masuk oleh pemilik toko)
+  const rawCatalogProducts = [
+    { name: "Gula Merah /bal 10 kg", sku: "GUL-001", buyPrice: 160000, sellPrice: 175000, minStock: 3, category: "Gula" },
+    { name: "Gula putih GMP 50kg", sku: "GUL-002", buyPrice: 890000, sellPrice: 925000, minStock: 2, category: "Gula" },
+    { name: "Kerupuk Sari Udang/ball", sku: "MKN-001", buyPrice: 77000, sellPrice: 85000, minStock: 3, category: "Makanan & Kerupuk" },
+    { name: "Lencana Merah 25kg", sku: "TPG-001", buyPrice: 209000, sellPrice: 225000, minStock: 3, category: "Tepung" },
+    { name: "Minyak 1 liter", sku: "MYK-001", buyPrice: 213000, sellPrice: 228000, minStock: 5, category: "Minyak" },
+    { name: "Minyak curah", sku: "MYK-002", buyPrice: 307000, sellPrice: 325000, minStock: 3, category: "Minyak" },
+    { name: "Sagu gunung 25 kg", sku: "TPG-002", buyPrice: 355000, sellPrice: 375000, minStock: 2, category: "Tepung" },
+    { name: "Segitiga Biru 25kg", sku: "TPG-003", buyPrice: 228000, sellPrice: 245000, minStock: 3, category: "Tepung" },
+    { name: "Telur 15_Kg", sku: "TLR-001", buyPrice: 375000, sellPrice: 405000, minStock: 5, category: "Telur & Protein" },
+    { name: "Tepung Beras/dus", sku: "TPG-004", buyPrice: 180000, sellPrice: 195000, minStock: 3, category: "Tepung" },
+    { name: "Vit 1500 ml", sku: "MNM-001", buyPrice: 40000, sellPrice: 46000, minStock: 5, category: "Minuman" },
+    { name: "Air isi ulang", sku: "MNM-002", buyPrice: 5000, sellPrice: 7000, minStock: 10, category: "Minuman" },
+    { name: "Gas LPG 3kg", sku: "GAS-001", buyPrice: 22000, sellPrice: 25000, minStock: 10, category: "Gas & Kebutuhan Rumah" },
+    { name: "Cuka Sendok/dus", sku: "BMB-001", buyPrice: 73000, sellPrice: 82000, minStock: 3, category: "Bumbu" },
+    { name: "Pucuk Harum 330ml", sku: "MNM-003", buyPrice: 60000, sellPrice: 68000, minStock: 5, category: "Minuman" },
   ];
 
-  for (const prod of sampleProducts) {
+  for (const prod of rawCatalogProducts) {
     await prisma.product.upsert({
       where: { sku: prod.sku },
       update: {},
       create: {
         name: prod.name,
         sku: prod.sku,
-        barcode: prod.barcode,
         buyPrice: prod.buyPrice,
         sellPrice: prod.sellPrice,
-        stock: prod.stock,
+        stock: 0,
         minStock: prod.minStock,
         categoryId: categoryMap[prod.category],
       },
     });
   }
 
-  // 5. Supplier Default
-  const supplier = await prisma.supplier.findFirst({
-    where: { name: "Agen Sembako Cikarang" },
-  });
-  if (!supplier) {
-    await prisma.supplier.create({
-      data: {
-        name: "Agen Sembako Cikarang",
-        phone: "081111111111",
-        address: "Cikarang Selatan, Bekasi",
-      },
-    });
-  }
-
-  console.log("Data awal Toko Sembako Berkah Jaya berhasil dimasukkan.");
+  console.log("Selesai! 15 master produk (stok 0), 9 kategori, supplier BANDAR TELUR, dan akun Pemilik/Kasir siap digunakan (0 omzet).");
 }
 
 main()

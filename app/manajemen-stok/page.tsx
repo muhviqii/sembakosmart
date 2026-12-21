@@ -12,14 +12,7 @@ import {
   ArrowUpRight,
   SlidersHorizontal,
 } from "lucide-react";
-import {
-  DEMO_MOVEMENTS,
-  DEMO_PRODUCTS,
-  DemoStockMovement,
-  getInitials,
-  getProductStatus,
-  inferUnit,
-} from "@/lib/demo-data";
+import { getInitials, getProductStatus, inferUnit } from "@/lib/format";
 
 interface ProductStock {
   id: string;
@@ -30,16 +23,27 @@ interface ProductStock {
   category?: { name: string } | null;
 }
 
+interface StockMovementItem {
+  id: string;
+  productId: string;
+  productName: string;
+  type: "IN" | "OUT" | "ADJUSTMENT";
+  quantity: number;
+  reason: string;
+  userName: string;
+  createdAt: string;
+}
+
 export default function StockManagementPage() {
   const [products, setProducts] = useState<ProductStock[]>([]);
-  const [movements, setMovements] = useState<DemoStockMovement[]>([]);
+  const [movements, setMovements] = useState<StockMovementItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isDemo, setIsDemo] = useState(false);
 
   const [viewMode, setViewMode] = useState<"STOCK" | "HISTORY">("STOCK");
   const [statusTab, setStatusTab] = useState<"ALL" | "ACTION" | "SAFE">("ALL");
   const [savingId, setSavingId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
 
   // Modal Catat Mutasi Stok
   const [mutasiOpen, setMutasiOpen] = useState(false);
@@ -47,7 +51,6 @@ export default function StockManagementPage() {
   const [mutasiType, setMutasiType] = useState<"IN" | "OUT" | "ADJUSTMENT">("IN");
   const [mutasiQty, setMutasiQty] = useState("1");
   const [mutasiReason, setMutasiReason] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -58,64 +61,37 @@ export default function StockManagementPage() {
     let active = true;
     async function fetchStock() {
       try {
-        const res = await fetch("/api/stock");
+        const res = await fetch("/api/stock", { cache: "no-store" });
         if (!res.ok) throw new Error("API error");
         const json = await res.json();
         if (!active) return;
-        if (Array.isArray(json.products) && json.products.length > 0) {
-          setProducts(json.products);
-          setMovements(
-            (json.movements || []).map(
-              (m: {
-                id: string;
-                productId: string;
-                type: string;
-                quantity: number;
-                reason?: string | null;
-                createdAt: string;
-                product?: { name: string } | null;
-                user?: { name: string } | null;
-              }) => ({
-                id: m.id,
-                productId: m.productId,
-                productName: m.product?.name || "Produk",
-                type: (m.type as "IN" | "OUT" | "ADJUSTMENT") || "ADJUSTMENT",
-                quantity: m.quantity,
-                reason: m.reason || "-",
-                userName: m.user?.name || "Pemilik Toko",
-                createdAt: m.createdAt,
-              })
-            )
-          );
-          setIsDemo(false);
-        } else {
-          setProducts(
-            DEMO_PRODUCTS.map((p) => ({
-              id: p.id,
-              name: p.name,
-              sku: p.sku,
-              stock: p.stock,
-              minStock: p.minStock,
-              category: { name: p.categoryName },
-            }))
-          );
-          setMovements(DEMO_MOVEMENTS);
-          setIsDemo(true);
-        }
-      } catch {
-        if (!active) return;
-        setProducts(
-          DEMO_PRODUCTS.map((p) => ({
-            id: p.id,
-            name: p.name,
-            sku: p.sku,
-            stock: p.stock,
-            minStock: p.minStock,
-            category: { name: p.categoryName },
-          }))
+
+        setProducts(Array.isArray(json.products) ? json.products : []);
+        setMovements(
+          (json.movements || []).map(
+            (m: {
+              id: string;
+              productId: string;
+              type: string;
+              quantity: number;
+              reason?: string | null;
+              createdAt: string;
+              product?: { name: string } | null;
+              user?: { name: string } | null;
+            }) => ({
+              id: m.id,
+              productId: m.productId,
+              productName: m.product?.name || "Produk",
+              type: (m.type as "IN" | "OUT" | "ADJUSTMENT") || "ADJUSTMENT",
+              quantity: m.quantity,
+              reason: m.reason || "-",
+              userName: m.user?.name || "Pemilik Toko",
+              createdAt: m.createdAt,
+            })
+          )
         );
-        setMovements(DEMO_MOVEMENTS);
-        setIsDemo(true);
+      } catch (err) {
+        console.error("Gagal memuat stok:", err);
       } finally {
         if (active) setLoading(false);
       }
@@ -129,26 +105,6 @@ export default function StockManagementPage() {
   const handleQuickAdjust = async (prod: ProductStock, delta: number) => {
     const nextStock = Math.max(0, prod.stock + delta);
     if (nextStock === prod.stock) return;
-
-    if (isDemo) {
-      setProducts((prev) =>
-        prev.map((p) => (p.id === prod.id ? { ...p, stock: nextStock } : p))
-      );
-      setMovements((prev) => [
-        {
-          id: `mov-${Date.now()}`,
-          productId: prod.id,
-          productName: prod.name,
-          type: delta > 0 ? "IN" : "OUT",
-          quantity: Math.abs(delta),
-          reason: delta > 0 ? "Penyesuaian cepat (+)" : "Penyesuaian cepat (-)",
-          userName: "Syarif",
-          createdAt: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
-      return;
-    }
 
     setSavingId(prod.id);
     try {
@@ -189,29 +145,6 @@ export default function StockManagementPage() {
         ? "Barang keluar"
         : "Stok opname");
 
-    if (isDemo) {
-      setProducts((prev) =>
-        prev.map((p) => (p.id === target.id ? { ...p, stock: newStock } : p))
-      );
-      setMovements((prev) => [
-        {
-          id: `mov-${Date.now()}`,
-          productId: target.id,
-          productName: target.name,
-          type: mutasiType,
-          quantity: mutasiType === "ADJUSTMENT" ? Math.abs(newStock - target.stock) : qtyNum,
-          reason: reasonText,
-          userName: "Syarif",
-          createdAt: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
-      setMutasiOpen(false);
-      setMutasiReason("");
-      showToast(`Mutasi stok untuk "${target.name}" berhasil dicatat.`);
-      return;
-    }
-
     const res = await fetch("/api/stock", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -246,7 +179,6 @@ export default function StockManagementPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-[10px] font-extrabold tracking-[0.14em] text-[#16845B] uppercase mb-1">
@@ -256,24 +188,20 @@ export default function StockManagementPage() {
             Manajemen Stok
           </h1>
           <p className="text-[13px] text-[#778397] mt-1">
-            Pantau dan catat seluruh pergerakan persediaan barang.
-            {isDemo && (
-              <span className="ml-2 inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF3DF] text-[#B87316]">
-                Mode Demo
-              </span>
-            )}
+            Pantau dan catat seluruh pergerakan persediaan barang secara real-time.
           </p>
         </div>
 
         <button
           type="button"
+          disabled={products.length === 0}
           onClick={() => {
             setMutasiProductId(products[0]?.id || "");
             setMutasiQty("1");
             setMutasiType("IN");
             setMutasiOpen(true);
           }}
-          className="h-11 px-5 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-xs transition self-start sm:self-auto"
+          className="h-11 px-5 rounded-xl bg-[#16845B] hover:bg-[#116E4B] disabled:opacity-40 text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-xs transition self-start sm:self-auto"
         >
           <Plus size={16} /> Catat mutasi stok
         </button>
@@ -293,32 +221,32 @@ export default function StockManagementPage() {
             <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
               Perlu Tindakan
             </span>
-            <div className="w-9 h-9 rounded-xl bg-[#E8F7EF] text-[#16845B] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[#FEECEE] text-[#ED695F] flex items-center justify-center">
               <Archive size={18} />
             </div>
           </div>
           <div className="mt-3 text-2xl font-extrabold text-[#182230]">
-            {lowStockCount}
+            {loading ? "..." : lowStockCount}
           </div>
-          <p className="mt-1.5 text-xs font-semibold text-[#16845B]">
-            Stok menipis & kritis
+          <p className="mt-1.5 text-xs font-semibold text-[#D6453D]">
+            Stok habis / menipis
           </p>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs">
           <div className="flex items-start justify-between">
             <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
-              Total Item Aktif
+              Total Produk
             </span>
             <div className="w-9 h-9 rounded-xl bg-[#EAF1FF] text-[#477CCE] flex items-center justify-center">
               <TrendingUp size={18} />
             </div>
           </div>
           <div className="mt-3 text-2xl font-extrabold text-[#182230]">
-            {products.length}
+            {loading ? "..." : products.length}
           </div>
           <p className="mt-1.5 text-xs font-medium text-[#778397]">
-            Diperbarui otomatis
+            Tersimpan di database
           </p>
         </div>
 
@@ -332,10 +260,10 @@ export default function StockManagementPage() {
             </div>
           </div>
           <div className="mt-3 text-2xl font-extrabold text-[#182230]">
-            {movements.length}
+            {loading ? "..." : movements.length}
           </div>
           <p className="mt-1.5 text-xs font-semibold text-[#16845B]">
-            Riwayat masuk & keluar
+            Riwayat masuk &amp; keluar
           </p>
         </div>
       </div>
@@ -510,7 +438,7 @@ export default function StockManagementPage() {
                 {movements.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-6 py-12 text-center text-[#778397]">
-                      Belum ada riwayat mutasi barang.
+                      Belum ada riwayat mutasi barang. Mutasi tercatat otomatis saat restock, penjualan, atau penyesuaian stok.
                     </td>
                   </tr>
                 ) : (
@@ -647,7 +575,7 @@ export default function StockManagementPage() {
                   type="text"
                   value={mutasiReason}
                   onChange={(e) => setMutasiReason(e.target.value)}
-                  placeholder="Contoh: Kiriman agen / hasil stok opname sore"
+                  placeholder="Contoh: Kiriman BANDAR TELUR / stok opname"
                   className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm"
                 />
               </div>

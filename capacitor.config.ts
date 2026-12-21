@@ -1,9 +1,18 @@
-import type { CapacitorConfig } from '@capacitor/cli';
+import type { CapacitorConfig } from "@capacitor/cli";
+
+const serverUrl = process.env.CAPACITOR_SERVER_URL || "http://192.168.1.3:3000";
 
 const config: CapacitorConfig = {
-  appId: 'com.sembako.app',
-  appName: 'SembakoSmart',
-  webDir: 'out', // Ubah dari 'public' menjadi 'out'
+  appId: "com.sembakosmart.berkahjaya",
+  appName: "SembakoSmart",
+  webDir: "public",
+  server: {
+    url: serverUrl,
+    cleartext: true,
+  },
+  android: {
+    allowMixedContent: true,
+  },
 };
 
 export default config;

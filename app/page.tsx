@@ -9,15 +9,14 @@ import {
   Box,
   ArrowRight,
   ChevronRight,
+  ShoppingCart,
 } from "lucide-react";
 import {
-  DEMO_PRODUCTS,
-  DEMO_WEEKLY_TREND,
   formatRupiah,
   getInitials,
   getProductStatus,
   inferUnit,
-} from "@/lib/demo-data";
+} from "@/lib/format";
 
 type PeriodKey = "today" | "7d" | "30d";
 
@@ -48,6 +47,7 @@ interface DashboardData {
   totalSales: number;
   transactionCount: number;
   criticalStockCount: number;
+  lowStockCount: number;
   totalProducts: number;
   categoryCount: number;
   lowStockProducts: LowStockItem[];
@@ -55,112 +55,72 @@ interface DashboardData {
   topProducts: TopProductItem[];
 }
 
-const DEMO_DASHBOARD: Record<PeriodKey, DashboardData> = {
-  today: {
-    totalSales: 2845000,
-    transactionCount: 38,
-    criticalStockCount: 2,
-    totalProducts: 124,
-    categoryCount: 6,
-    lowStockProducts: DEMO_PRODUCTS.filter((p) => p.stock <= p.minStock).map((p) => ({
-      id: p.id,
-      name: p.name,
-      stock: p.stock,
-      minStock: p.minStock,
-      category: { name: p.categoryName },
-    })),
-    salesTrend: DEMO_WEEKLY_TREND,
-    topProducts: [
-      { id: "demo-brs-001", name: "Beras Ramos Premium", category: "Beras", soldQty: 42, revenue: 630000, stock: 48, minStock: 10 },
-      { id: "demo-myk-012", name: "Minyak Goreng Kita 1L", category: "Minyak", soldQty: 37, revenue: 647500, stock: 8, minStock: 10 },
-      { id: "demo-gul-008", name: "Gula Pasir Gulaku", category: "Gula", soldQty: 31, revenue: 558000, stock: 5, minStock: 10 },
-      { id: "demo-tlr-003", name: "Telur Ayam Negeri", category: "Protein", soldQty: 28, revenue: 812000, stock: 32, minStock: 10 },
-    ],
-  },
-  "7d": {
-    totalSales: 14820000,
-    transactionCount: 214,
-    criticalStockCount: 2,
-    totalProducts: 124,
-    categoryCount: 6,
-    lowStockProducts: DEMO_PRODUCTS.filter((p) => p.stock <= p.minStock).map((p) => ({
-      id: p.id,
-      name: p.name,
-      stock: p.stock,
-      minStock: p.minStock,
-      category: { name: p.categoryName },
-    })),
-    salesTrend: DEMO_WEEKLY_TREND,
-    topProducts: [
-      { id: "demo-brs-001", name: "Beras Ramos Premium", category: "Beras", soldQty: 210, revenue: 3150000, stock: 48, minStock: 10 },
-      { id: "demo-myk-012", name: "Minyak Goreng Kita 1L", category: "Minyak", soldQty: 185, revenue: 3237500, stock: 8, minStock: 10 },
-      { id: "demo-gul-008", name: "Gula Pasir Gulaku", category: "Gula", soldQty: 142, revenue: 2556000, stock: 5, minStock: 10 },
-      { id: "demo-tlr-003", name: "Telur Ayam Negeri", category: "Protein", soldQty: 138, revenue: 4002000, stock: 32, minStock: 10 },
-    ],
-  },
-  "30d": {
-    totalSales: 58450000,
-    transactionCount: 872,
-    criticalStockCount: 2,
-    totalProducts: 124,
-    categoryCount: 6,
-    lowStockProducts: DEMO_PRODUCTS.filter((p) => p.stock <= p.minStock).map((p) => ({
-      id: p.id,
-      name: p.name,
-      stock: p.stock,
-      minStock: p.minStock,
-      category: { name: p.categoryName },
-    })),
-    salesTrend: DEMO_WEEKLY_TREND,
-    topProducts: [
-      { id: "demo-brs-001", name: "Beras Ramos Premium", category: "Beras", soldQty: 840, revenue: 12600000, stock: 48, minStock: 10 },
-      { id: "demo-myk-012", name: "Minyak Goreng Kita 1L", category: "Minyak", soldQty: 720, revenue: 12600000, stock: 8, minStock: 10 },
-      { id: "demo-gul-008", name: "Gula Pasir Gulaku", category: "Gula", soldQty: 615, revenue: 11070000, stock: 5, minStock: 10 },
-      { id: "demo-tlr-003", name: "Telur Ayam Negeri", category: "Protein", soldQty: 540, revenue: 15660000, stock: 32, minStock: 10 },
-    ],
-  },
+const EMPTY_TREND: TrendPoint[] = [
+  { day: "Sen", amount: 0 },
+  { day: "Sel", amount: 0 },
+  { day: "Rab", amount: 0 },
+  { day: "Kam", amount: 0 },
+  { day: "Jum", amount: 0 },
+  { day: "Sab", amount: 0 },
+  { day: "Min", amount: 0 },
+];
+
+const EMPTY_DASHBOARD: DashboardData = {
+  totalSales: 0,
+  transactionCount: 0,
+  criticalStockCount: 0,
+  lowStockCount: 0,
+  totalProducts: 0,
+  categoryCount: 0,
+  lowStockProducts: [],
+  salesTrend: EMPTY_TREND,
+  topProducts: [],
 };
 
 export default function DashboardPage() {
   const [period, setPeriod] = useState<PeriodKey>("today");
-  const [data, setData] = useState<DashboardData>(DEMO_DASHBOARD.today);
-  const [isDemo, setIsDemo] = useState(false);
-  const [activeBarIndex, setActiveBarIndex] = useState<number>(1);
+  const [data, setData] = useState<DashboardData>(EMPTY_DASHBOARD);
+  const [loading, setLoading] = useState(true);
+  const [dbError, setDbError] = useState("");
+  const [activeBarIndex, setActiveBarIndex] = useState<number>(6);
 
   useEffect(() => {
     let active = true;
 
     async function loadDashboard() {
       try {
-        const res = await fetch(`/api/dashboard?period=${period}`);
-        if (!res.ok) throw new Error("API unavailable");
+        const res = await fetch(`/api/dashboard?period=${period}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) throw new Error("Database belum terhubung");
         const json = await res.json();
         if (!active) return;
 
-        // Jika database sudah punya produk, gunakan data live DB
-        if (typeof json.totalProducts === "number" && json.totalProducts > 0) {
-          setData({
-            totalSales: json.totalSales || 0,
-            transactionCount: json.transactionCount || 0,
-            criticalStockCount: json.criticalStockCount || 0,
-            totalProducts: json.totalProducts || 0,
-            categoryCount: json.categoryCount || 0,
-            lowStockProducts: json.lowStockProducts || [],
-            salesTrend:
-              Array.isArray(json.salesTrend) && json.salesTrend.length > 0
-                ? json.salesTrend
-                : DEMO_WEEKLY_TREND,
-            topProducts: json.topProducts || [],
-          });
-          setIsDemo(false);
-        } else {
-          setData(DEMO_DASHBOARD[period]);
-          setIsDemo(true);
-        }
+        setData({
+          totalSales: Number(json.totalSales || 0),
+          transactionCount: Number(json.transactionCount || 0),
+          criticalStockCount: Number(json.criticalStockCount || 0),
+          lowStockCount: Number(json.lowStockCount || 0),
+          totalProducts: Number(json.totalProducts || 0),
+          categoryCount: Number(json.categoryCount || 0),
+          lowStockProducts: Array.isArray(json.lowStockProducts)
+            ? json.lowStockProducts
+            : [],
+          salesTrend:
+            Array.isArray(json.salesTrend) && json.salesTrend.length > 0
+              ? json.salesTrend
+              : EMPTY_TREND,
+          topProducts: Array.isArray(json.topProducts) ? json.topProducts : [],
+        });
+        setDbError("");
       } catch {
         if (!active) return;
-        setData(DEMO_DASHBOARD[period]);
-        setIsDemo(true);
+        setData(EMPTY_DASHBOARD);
+        setDbError(
+          "Database PostgreSQL belum aktif. Jalankan 'npm run db:start' untuk menyambungkan data live."
+        );
+      } finally {
+        if (active) setLoading(false);
       }
     }
 
@@ -180,7 +140,7 @@ export default function DashboardPage() {
     [data.salesTrend]
   );
 
-  const formatCompactJt = (val: number) => {
+  const formatCompact = (val: number) => {
     if (val >= 1_000_000) {
       return `Rp ${(val / 1_000_000).toFixed(2).replace(".", ",")} jt`;
     }
@@ -199,12 +159,7 @@ export default function DashboardPage() {
             Selamat pagi, Pak Syarif
           </h1>
           <p className="text-[13px] text-[#778397] mt-1">
-            Berikut kondisi Toko Berkah Jaya hari ini.
-            {isDemo && (
-              <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF3DF] text-[#B87316]">
-                Data Demonstrasi
-              </span>
-            )}
+            Berikut kondisi real-time Toko Sembako Berkah Jaya.
           </p>
         </div>
 
@@ -233,6 +188,12 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {dbError && (
+        <div className="px-4 py-3 rounded-xl bg-[#FEECEE] border border-[#ED695F]/30 text-xs font-semibold text-[#D6453D]">
+          {dbError}
+        </div>
+      )}
+
       {/* 4 Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {/* Total Penjualan */}
@@ -246,15 +207,20 @@ export default function DashboardPage() {
             </div>
           </div>
           <div className="mt-3 text-[24px] font-extrabold tracking-tight text-[#182230]">
-            {formatRupiah(data.totalSales)}
+            {loading ? "..." : formatRupiah(data.totalSales)}
           </div>
-          <p className="mt-2 text-xs font-semibold text-[#16845B]">
-            +12,5% dari periode sebelumnya
+          <p className="mt-2 text-xs font-medium text-[#778397]">
+            {data.transactionCount > 0
+              ? `Dari ${data.transactionCount} transaksi tercatat`
+              : "Belum ada transaksi"}
           </p>
         </div>
 
         {/* Transaksi */}
-        <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs">
+        <Link
+          href="/kasir"
+          className="bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs hover:border-[#477CCE]/50 transition block"
+        >
           <div className="flex items-start justify-between gap-3">
             <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
               Transaksi
@@ -264,31 +230,39 @@ export default function DashboardPage() {
             </div>
           </div>
           <div className="mt-3 text-[24px] font-extrabold tracking-tight text-[#182230]">
-            {data.transactionCount}
+            {loading ? "..." : data.transactionCount}
           </div>
           <p className="mt-2 text-xs font-semibold text-[#16845B]">
-            Tercatat di sistem POS
+            {data.transactionCount > 0
+              ? "Tercatat di sistem POS"
+              : "Siap mulai transaksi di Kasir →"}
           </p>
-        </div>
+        </Link>
 
-        {/* Stok Kritis */}
+        {/* Stok Kritis / Perlu Restock */}
         <Link
-          href="/manajemen-stok"
+          href="/pembelian"
           className="bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs hover:border-[#ED695F]/50 transition block"
         >
           <div className="flex items-start justify-between gap-3">
             <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
-              Stok Kritis
+              Stok Kritis / Habis
             </span>
             <div className="w-9 h-9 rounded-xl bg-[#FEECEE] text-[#ED695F] flex items-center justify-center shrink-0">
               <Archive size={18} />
             </div>
           </div>
           <div className="mt-3 text-[24px] font-extrabold tracking-tight text-[#182230]">
-            {data.criticalStockCount}
+            {loading ? "..." : data.criticalStockCount}
           </div>
-          <p className="mt-2 text-xs font-semibold text-[#D6453D]">
-            Perlu segera ditangani
+          <p
+            className={`mt-2 text-xs font-semibold ${
+              data.criticalStockCount > 0 ? "text-[#D6453D]" : "text-[#16845B]"
+            }`}
+          >
+            {data.criticalStockCount > 0
+              ? "Perlu input stok masuk / restock"
+              : "Semua stok aman"}
           </p>
         </Link>
 
@@ -299,14 +273,14 @@ export default function DashboardPage() {
         >
           <div className="flex items-start justify-between gap-3">
             <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
-              Produk Aktif
+              Produk Terdaftar
             </span>
             <div className="w-9 h-9 rounded-xl bg-[#F2EAFF] text-[#8C62CF] flex items-center justify-center shrink-0">
               <Box size={18} />
             </div>
           </div>
           <div className="mt-3 text-[24px] font-extrabold tracking-tight text-[#182230]">
-            {data.totalProducts}
+            {loading ? "..." : data.totalProducts}
           </div>
           <p className="mt-2 text-xs font-medium text-[#778397]">
             {data.categoryCount} kategori produk
@@ -314,7 +288,7 @@ export default function DashboardPage() {
         </Link>
       </div>
 
-      {/* Main Content Grid: Tren Penjualan (1.5fr) & Peringatan Stok (1fr) */}
+      {/* Main Content Grid: Tren Penjualan & Peringatan Stok */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Tren Penjualan */}
         <div className="lg:col-span-7 xl:col-span-8 bg-white p-6 rounded-2xl border border-[#E8EDF3] shadow-2xs">
@@ -333,10 +307,10 @@ export default function DashboardPage() {
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <span className="text-2xl font-extrabold tracking-tight text-[#182230]">
-              {formatCompactJt(weeklyTotal)}
+              {formatCompact(weeklyTotal)}
             </span>
             <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#E8F7EF] text-[#16845B]">
-              +9,8% minggu ini
+              {weeklyTotal > 0 ? "Total 7 hari terakhir" : "Menunggu transaksi pertama"}
             </span>
           </div>
 
@@ -344,7 +318,10 @@ export default function DashboardPage() {
           <div className="mt-6">
             <div className="h-[190px] flex items-end justify-between gap-2 sm:gap-4 pt-4 pb-2 border-b border-[#E8EDF3]">
               {data.salesTrend.map((point, idx) => {
-                const heightPct = Math.max(12, Math.round((point.amount / maxTrend) * 100));
+                const heightPct =
+                  point.amount > 0
+                    ? Math.max(12, Math.round((point.amount / maxTrend) * 100))
+                    : 4;
                 const isSelected = idx === activeBarIndex;
                 return (
                   <button
@@ -355,13 +332,15 @@ export default function DashboardPage() {
                     title={`${point.day}: ${formatRupiah(point.amount)}`}
                   >
                     <span className="text-[10px] font-semibold text-[#778397] opacity-0 group-hover:opacity-100 transition">
-                      {formatCompactJt(point.amount)}
+                      {formatCompact(point.amount)}
                     </span>
                     <div className="w-full max-w-[30px] h-[135px] flex items-end">
                       <div
                         style={{ height: `${heightPct}%` }}
                         className={`w-full rounded-t-md transition-all ${
-                          isSelected
+                          point.amount === 0
+                            ? "bg-[#E8EDF3]"
+                            : isSelected
                             ? "bg-[#16845B]"
                             : "bg-[#239C6D]/80 group-hover:bg-[#16845B]"
                         }`}
@@ -378,9 +357,7 @@ export default function DashboardPage() {
                   <div key={`${point.day}-lbl-${idx}`} className="flex-1 text-center">
                     <span
                       className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold ${
-                        isSelected
-                          ? "bg-[#1D4ED8] text-white"
-                          : "text-[#778397]"
+                        isSelected ? "bg-[#16845B] text-white" : "text-[#778397]"
                       }`}
                     >
                       {point.day}
@@ -397,7 +374,7 @@ export default function DashboardPage() {
           <div className="flex items-start justify-between gap-3 mb-4">
             <div>
               <h2 className="text-[15px] font-bold text-[#182230]">Peringatan stok</h2>
-              <p className="text-xs text-[#778397] mt-0.5">Produk perlu perhatian</p>
+              <p className="text-xs text-[#778397] mt-0.5">Produk perlu perhatian / restock</p>
             </div>
             <Link
               href="/manajemen-stok"
@@ -410,17 +387,17 @@ export default function DashboardPage() {
           <div className="space-y-3 flex-1">
             {data.lowStockProducts.length === 0 ? (
               <div className="py-10 text-center text-xs text-[#778397]">
-                Semua produk berada di atas batas minimum stok.
+                Tidak ada stok kritis saat ini.
               </div>
             ) : (
               data.lowStockProducts.slice(0, 4).map((prod) => {
                 const status = getProductStatus(prod.stock, prod.minStock);
-                const isCritical = status === "Kritis";
+                const isCritical = status === "Kritis" || status === "Habis";
                 const unit = inferUnit(prod.name, prod.category?.name);
                 return (
                   <Link
                     key={prod.id}
-                    href="/pembelian"
+                    href={`/pembelian?productId=${prod.id}`}
                     className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FAFBFD] border border-[#EDF1F6] hover:border-[#16845B]/40 transition"
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -474,7 +451,7 @@ export default function DashboardPage() {
           <div>
             <h2 className="text-[15px] font-bold text-[#182230]">Produk terlaris</h2>
             <p className="text-xs text-[#778397] mt-0.5">
-              Berdasarkan jumlah penjualan pada periode terpilih
+              Berdasarkan transaksi penjualan tercatat pada periode terpilih
             </p>
           </div>
           <Link
@@ -499,8 +476,27 @@ export default function DashboardPage() {
             <tbody className="divide-y divide-[#F0F3F7] text-[13px]">
               {data.topProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-[#778397]">
-                    Belum ada transaksi pada periode ini.
+                  <td colSpan={5} className="px-6 py-10 text-center">
+                    <p className="text-sm font-semibold text-[#182230]">
+                      Belum ada transaksi penjualan pada periode ini
+                    </p>
+                    <p className="text-xs text-[#778397] mt-1">
+                      Mulai input stok masuk di Pembelian Supplier atau langsung proses penjualan di Kasir / POS.
+                    </p>
+                    <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+                      <Link
+                        href="/pembelian"
+                        className="h-9 px-4 rounded-xl border border-[#E8EDF3] bg-white hover:border-[#16845B] text-xs font-bold text-[#182230] inline-flex items-center gap-1.5"
+                      >
+                        <ShoppingCart size={14} /> Input Stok Masuk
+                      </Link>
+                      <Link
+                        href="/kasir"
+                        className="h-9 px-4 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-xs font-bold text-white inline-flex items-center gap-1.5"
+                      >
+                        <Receipt size={14} /> Buka Kasir / POS
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ) : (

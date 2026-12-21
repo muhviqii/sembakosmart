@@ -10,51 +10,23 @@ import {
   ChevronRight,
   X,
 } from "lucide-react";
-import {
-  DEMO_PRODUCTS,
-  getInitials,
-  inferUnit,
-} from "@/lib/demo-data";
+import { getInitials, inferUnit } from "@/lib/format";
 
 interface PrediksiItem {
   id: string;
   nama: string;
   kategori: string;
   stokSaatIni: number;
+  minStock?: number;
   rataRataHari: number;
   prediksi7Hari: number;
   saranRestock: number;
   statusUrgensi: "KRITIS" | "PERLU RESTOCK" | "AMAN";
 }
 
-const DEMO_PREDIKSI: PrediksiItem[] = DEMO_PRODUCTS.map((p, idx) => {
-  const avg = [5.2, 4.1, 3.8, 4.5, 2.9, 12.0][idx] || 3.0;
-  const pred7 = Math.ceil(avg * 7);
-  const safety = Math.ceil(avg * 3);
-  const saran = Math.max(0, pred7 + safety - p.stock);
-  const statusUrgensi: PrediksiItem["statusUrgensi"] =
-    p.stock <= safety
-      ? "KRITIS"
-      : p.stock < pred7 + safety
-      ? "PERLU RESTOCK"
-      : "AMAN";
-
-  return {
-    id: p.id,
-    nama: p.name,
-    kategori: p.categoryName,
-    stokSaatIni: p.stock,
-    rataRataHari: avg,
-    prediksi7Hari: pred7,
-    saranRestock: saran,
-    statusUrgensi,
-  };
-});
-
 export default function PrediksiPage() {
   const [data, setData] = useState<PrediksiItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isDemo, setIsDemo] = useState(false);
   const [filterTab, setFilterTab] = useState<"ALL" | "ACTION" | "DONE">("ALL");
   const [selectedItem, setSelectedItem] = useState<PrediksiItem | null>(null);
 
@@ -62,21 +34,13 @@ export default function PrediksiPage() {
     let active = true;
     async function load() {
       try {
-        const res = await fetch("/api/prediksi");
-        if (!res.ok) throw new Error("API error");
-        const json = await res.json();
-        if (!active) return;
-        if (Array.isArray(json) && json.length > 0) {
-          setData(json);
-          setIsDemo(false);
-        } else {
-          setData(DEMO_PREDIKSI);
-          setIsDemo(true);
+        const res = await fetch("/api/prediksi", { cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          if (active && Array.isArray(json)) setData(json);
         }
-      } catch {
-        if (!active) return;
-        setData(DEMO_PREDIKSI);
-        setIsDemo(true);
+      } catch (err) {
+        console.error("Gagal memuat prediksi:", err);
       } finally {
         if (active) setLoading(false);
       }
@@ -109,7 +73,6 @@ export default function PrediksiPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-[10px] font-extrabold tracking-[0.14em] text-[#16845B] uppercase mb-1">
@@ -119,12 +82,7 @@ export default function PrediksiPage() {
             Prediksi Stok
           </h1>
           <p className="text-[13px] text-[#778397] mt-1">
-            Prioritaskan restock berdasarkan tingkat risiko dan laju penjualan.
-            {isDemo && (
-              <span className="ml-2 inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF3DF] text-[#B87316]">
-                Mode Demo
-              </span>
-            )}
+            Prioritaskan restock berdasarkan sisa stok, batas minimum, dan laju penjualan 30 hari terakhir.
           </p>
         </div>
 
@@ -143,15 +101,15 @@ export default function PrediksiPage() {
             <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
               Perlu Tindakan
             </span>
-            <div className="w-9 h-9 rounded-xl bg-[#E8F7EF] text-[#16845B] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[#FEECEE] text-[#ED695F] flex items-center justify-center">
               <Archive size={18} />
             </div>
           </div>
           <div className="mt-3 text-2xl font-extrabold text-[#182230]">
-            {perluTindakanCount}
+            {loading ? "..." : perluTindakanCount}
           </div>
-          <p className="mt-1.5 text-xs font-semibold text-[#16845B]">
-            Data terbaru hari ini
+          <p className="mt-1.5 text-xs font-semibold text-[#D6453D]">
+            Stok habis / di bawah minimum
           </p>
         </div>
 
@@ -165,10 +123,10 @@ export default function PrediksiPage() {
             </div>
           </div>
           <div className="mt-3 text-2xl font-extrabold text-[#182230]">
-            {data.length}
+            {loading ? "..." : data.length}
           </div>
           <p className="mt-1.5 text-xs font-medium text-[#778397]">
-            Diperbarui otomatis
+            Terhubung langsung dengan database
           </p>
         </div>
 
@@ -177,15 +135,15 @@ export default function PrediksiPage() {
             <span className="text-[11px] font-bold tracking-wider text-[#778397] uppercase">
               Stok Aman
             </span>
-            <div className="w-9 h-9 rounded-xl bg-[#F2EAFF] text-[#8C62CF] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[#E8F7EF] text-[#16845B] flex items-center justify-center">
               <CheckCircle2 size={18} />
             </div>
           </div>
           <div className="mt-3 text-2xl font-extrabold text-[#182230]">
-            {amanCount}
+            {loading ? "..." : amanCount}
           </div>
           <p className="mt-1.5 text-xs font-semibold text-[#16845B]">
-            Memenuhi safety stock 3 hari
+            Memenuhi cadangan aman
           </p>
         </div>
       </div>
@@ -196,7 +154,7 @@ export default function PrediksiPage() {
           <div>
             <h2 className="text-[15px] font-bold text-[#182230]">Daftar prioritas</h2>
             <p className="text-xs text-[#778397] mt-0.5">
-              Terakhir diperbarui beberapa saat lalu
+              Dihitung otomatis dari stok saat ini dan mutasi penjualan
             </p>
           </div>
 
@@ -240,7 +198,7 @@ export default function PrediksiPage() {
               {loading ? (
                 <tr>
                   <td colSpan={6} className="px-6 py-12 text-center text-[#778397]">
-                    Menghitung prediksi kebutuhan stok...
+                    Menghitung prediksi stok dari database...
                   </td>
                 </tr>
               ) : filteredData.length === 0 ? (
@@ -290,7 +248,9 @@ export default function PrediksiPage() {
                                 : "bg-[#16845B]"
                             }`}
                           />
-                          {item.statusUrgensi === "KRITIS"
+                          {item.stokSaatIni === 0
+                            ? "Habis"
+                            : item.statusUrgensi === "KRITIS"
                             ? "Kritis"
                             : item.statusUrgensi === "PERLU RESTOCK"
                             ? "Menipis"
@@ -341,33 +301,31 @@ export default function PrediksiPage() {
               <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E8EDF3]">
                 <span className="text-[#778397]">Stok Saat Ini</span>
                 <p className="text-lg font-extrabold text-[#182230] mt-1">
-                  {selectedItem.stokSaatIni} {inferUnit(selectedItem.nama, selectedItem.kategori)}
+                  {selectedItem.stokSaatIni}{" "}
+                  {inferUnit(selectedItem.nama, selectedItem.kategori)}
                 </p>
               </div>
               <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E8EDF3]">
-                <span className="text-[#778397]">Rata-rata Terjual / Hari</span>
+                <span className="text-[#778397]">Rata-rata Keluar / Hari</span>
                 <p className="text-lg font-extrabold text-[#182230] mt-1">
                   {selectedItem.rataRataHari} / hari
                 </p>
               </div>
               <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E8EDF3]">
-                <span className="text-[#778397]">Kebutuhan 7 Hari</span>
+                <span className="text-[#778397]">Prediksi 7 Hari</span>
                 <p className="text-lg font-extrabold text-[#182230] mt-1">
-                  {selectedItem.prediksi7Hari} {inferUnit(selectedItem.nama, selectedItem.kategori)}
+                  {selectedItem.prediksi7Hari}{" "}
+                  {inferUnit(selectedItem.nama, selectedItem.kategori)}
                 </p>
               </div>
               <div className="p-3.5 rounded-xl bg-[#E8F7EF] border border-[#16845B]/20">
                 <span className="text-[#16845B] font-semibold">Saran Restock</span>
                 <p className="text-lg font-extrabold text-[#16845B] mt-1">
-                  {selectedItem.saranRestock} {inferUnit(selectedItem.nama, selectedItem.kategori)}
+                  {selectedItem.saranRestock}{" "}
+                  {inferUnit(selectedItem.nama, selectedItem.kategori)}
                 </p>
               </div>
             </div>
-
-            <p className="text-[11px] text-[#778397] leading-relaxed">
-              Rekomendasi dihitung dari histori penjualan 30 hari terakhir ditambah cadangan aman
-              (safety stock) 3 hari. Keputusan pemesanan tetap berada di tangan pemilik toko.
-            </p>
 
             <div className="flex gap-2.5 pt-2">
               <button
@@ -378,10 +336,10 @@ export default function PrediksiPage() {
                 Tutup
               </button>
               <Link
-                href="/pembelian"
+                href={`/pembelian?productId=${selectedItem.id}`}
                 className="flex-1 h-10 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold flex items-center justify-center"
               >
-                Lanjut ke Pembelian
+                Pesan Restock
               </Link>
             </div>
           </div>

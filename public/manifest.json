@@ -1,11 +1,11 @@
 {
-  "name": "SembakoSmart POS",
+  "name": "SembakoSmart — Toko Berkah Jaya",
   "short_name": "SembakoSmart",
-  "description": "Aplikasi Kasir & Manajemen Stok Sembako",
+  "description": "Aplikasi Kasir (POS) & Manajemen Stok Toko Sembako Berkah Jaya",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#2563eb",
+  "background_color": "#f6f8fb",
+  "theme_color": "#16845b",
   "icons": [
     {
       "src": "/icon-192.png",

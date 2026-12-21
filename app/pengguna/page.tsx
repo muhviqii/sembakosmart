@@ -51,35 +51,16 @@ const DEFAULT_KASIR_PERMISSIONS: Record<string, boolean> = {
   laporan: false,
 };
 
-const DEMO_USERS: UserData[] = [
-  {
-    id: "u-syarif",
-    name: "Syarif (Pemilik Toko)",
-    username: "syarif",
-    role: "ADMIN",
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: "u-kasir",
-    name: "Kasir Berkah Jaya",
-    username: "kasir",
-    role: "KASIR",
-    createdAt: new Date().toISOString(),
-  },
-];
-
 export default function UsersPage() {
   const [users, setUsers] = useState<UserData[]>([]);
-  const [isDemo, setIsDemo] = useState(false);
+  const [loading, setLoading] = useState(true);
 
-  // Role permissions (matching Figma Layar 9 & 10)
   const [kasirEnabled, setKasirEnabled] = useState(true);
   const [kasirPerms, setKasirPerms] = useState<Record<string, boolean>>(
     DEFAULT_KASIR_PERMISSIONS
   );
   const [savedNotice, setSavedNotice] = useState("Tersimpan otomatis");
 
-  // Modal User CRUD
   const [showModal, setShowModal] = useState(false);
   const [editingUser, setEditingUser] = useState<UserData | null>(null);
   const [formName, setFormName] = useState("");
@@ -90,7 +71,6 @@ export default function UsersPage() {
   const [toast, setToast] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
-  // Load saved role permissions asynchronously
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
@@ -115,21 +95,17 @@ export default function UsersPage() {
     let active = true;
     async function fetchUsers() {
       try {
-        const res = await fetch("/api/users");
-        if (!res.ok) throw new Error("API error");
-        const json = await res.json();
-        if (!active) return;
-        if (Array.isArray(json.users) && json.users.length > 0) {
-          setUsers(json.users);
-          setIsDemo(false);
-        } else {
-          setUsers(DEMO_USERS);
-          setIsDemo(true);
+        const res = await fetch("/api/users", { cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          if (active && Array.isArray(json.users)) {
+            setUsers(json.users);
+          }
         }
-      } catch {
-        if (!active) return;
-        setUsers(DEMO_USERS);
-        setIsDemo(true);
+      } catch (err) {
+        console.error("Gagal memuat pengguna:", err);
+      } finally {
+        if (active) setLoading(false);
       }
     }
     fetchUsers();
@@ -193,33 +169,6 @@ export default function UsersPage() {
 
     setSubmitting(true);
     try {
-      if (isDemo) {
-        if (editingUser) {
-          setUsers((prev) =>
-            prev.map((u) =>
-              u.id === editingUser.id
-                ? { ...u, name: formName.trim(), username: formUsername.trim(), role: formRole }
-                : u
-            )
-          );
-          showToast("Akun pengguna diperbarui (Mode Demo).");
-        } else {
-          setUsers((prev) => [
-            {
-              id: `u-${Date.now()}`,
-              name: formName.trim(),
-              username: formUsername.trim(),
-              role: formRole,
-              createdAt: new Date().toISOString(),
-            },
-            ...prev,
-          ]);
-          showToast("Akun pengguna baru ditambahkan (Mode Demo).");
-        }
-        setShowModal(false);
-        return;
-      }
-
       const res = await fetch("/api/users", {
         method: editingUser ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -240,7 +189,9 @@ export default function UsersPage() {
 
       setShowModal(false);
       showToast(
-        editingUser ? "Data pengguna berhasil diperbarui." : "Pengguna baru berhasil ditambahkan."
+        editingUser
+          ? "Data pengguna berhasil diperbarui."
+          : "Pengguna baru berhasil ditambahkan."
       );
       setRefreshKey((k) => k + 1);
     } finally {
@@ -250,24 +201,18 @@ export default function UsersPage() {
 
   const handleDeleteUser = async (u: UserData) => {
     if (!confirm(`Apakah Anda yakin ingin menghapus akun "${u.name}"?`)) return;
-    if (isDemo) {
-      setUsers((prev) => prev.filter((item) => item.id !== u.id));
-      showToast(`Pengguna "${u.name}" dihapus (Mode Demo).`);
-      return;
-    }
-
     const res = await fetch(`/api/users?id=${u.id}`, { method: "DELETE" });
     if (res.ok) {
       showToast(`Pengguna "${u.name}" berhasil dihapus.`);
       setRefreshKey((k) => k + 1);
     } else {
-      alert("Gagal menghapus pengguna.");
+      const err = await res.json().catch(() => ({}));
+      alert(err.error || "Gagal menghapus pengguna (mungkin sudah memiliki riwayat transaksi).");
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-[26px] font-extrabold tracking-tight text-[#182230] leading-tight">
@@ -275,11 +220,6 @@ export default function UsersPage() {
           </h1>
           <p className="text-[13px] text-[#778397] mt-1">
             Kelola dua jenis akses toko: Pemilik dan Kasir.
-            {isDemo && (
-              <span className="ml-2 inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF3DF] text-[#B87316]">
-                Mode Demo
-              </span>
-            )}
           </p>
         </div>
 
@@ -308,9 +248,8 @@ export default function UsersPage() {
         </div>
       )}
 
-      {/* 2 Role Summary Cards (Figma Layar 9-10) */}
+      {/* 2 Role Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Card Pemilik */}
         <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3] border-l-4 border-l-[#16845B] shadow-2xs flex items-start justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="w-11 h-11 rounded-xl bg-[#E8F7EF] text-[#16845B] flex items-center justify-center shrink-0">
@@ -331,7 +270,6 @@ export default function UsersPage() {
           </span>
         </div>
 
-        {/* Card Kasir */}
         <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3] border-l-4 border-l-[#477CCE] shadow-2xs flex items-start justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="w-11 h-11 rounded-xl bg-[#EAF1FF] text-[#477CCE] flex items-center justify-center shrink-0">
@@ -370,15 +308,12 @@ export default function UsersPage() {
         </div>
       </div>
 
-      {/* Main 2-Column Content: Matrix Izin + Aturan Peran */}
+      {/* Matrix Izin + Aturan Peran */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Matrix Hak Akses per Peran */}
         <div className="lg:col-span-8 bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs overflow-hidden">
           <div className="px-6 py-5 border-b border-[#E8EDF3] flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-[15px] font-bold text-[#182230]">
-                Hak akses per peran
-              </h2>
+              <h2 className="text-[15px] font-bold text-[#182230]">Hak akses per peran</h2>
               <p className="text-xs text-[#778397] mt-0.5">
                 Klik sakelar untuk mengubah izin Kasir
               </p>
@@ -406,9 +341,7 @@ export default function UsersPage() {
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
                           <Icon size={17} className="text-[#778397]" />
-                          <span className="font-semibold text-[#182230]">
-                            {mod.label}
-                          </span>
+                          <span className="font-semibold text-[#182230]">{mod.label}</span>
                         </div>
                       </td>
                       <td className="px-6 py-4 text-center">
@@ -443,15 +376,12 @@ export default function UsersPage() {
           </div>
         </div>
 
-        {/* Keamanan Akses — Aturan Peran */}
         <div className="lg:col-span-4 bg-white p-6 rounded-2xl border border-[#E8EDF3] shadow-2xs space-y-5">
           <div>
             <p className="text-[10px] font-extrabold tracking-widest text-[#9AA4B2] uppercase">
               Keamanan Akses
             </p>
-            <h2 className="text-[15px] font-bold text-[#182230] mt-1">
-              Aturan peran
-            </h2>
+            <h2 className="text-[15px] font-bold text-[#182230] mt-1">Aturan peran</h2>
           </div>
 
           <div className="space-y-4">
@@ -489,7 +419,7 @@ export default function UsersPage() {
           <button
             type="button"
             onClick={() =>
-              showToast("Riwayat aktivitas akses tercatat pada log server & mutasi stok.")
+              showToast("Riwayat aktivitas stok & transaksi tercatat otomatis di Manajemen Stok & Laporan.")
             }
             className="w-full h-10 rounded-xl border border-[#E8EDF3] hover:border-[#16845B] text-xs font-bold text-[#182230] inline-flex items-center justify-center gap-1.5 transition"
           >
@@ -498,15 +428,13 @@ export default function UsersPage() {
         </div>
       </div>
 
-      {/* Daftar Akun Pengguna (Terhubung /api/users) */}
+      {/* Daftar Akun Pengguna */}
       <div className="bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#E8EDF3] flex items-center justify-between">
-          <div>
-            <h2 className="text-[15px] font-bold text-[#182230]">Daftar akun terdaftar</h2>
-            <p className="text-xs text-[#778397] mt-0.5">
-              Akun operator yang dapat menggunakan sistem SembakoSmart
-            </p>
-          </div>
+        <div className="px-6 py-4 border-b border-[#E8EDF3]">
+          <h2 className="text-[15px] font-bold text-[#182230]">Daftar akun terdaftar</h2>
+          <p className="text-xs text-[#778397] mt-0.5">
+            Akun operator yang terhubung langsung dengan database &amp; pilihan kasir di POS
+          </p>
         </div>
 
         <div className="overflow-x-auto">
@@ -520,46 +448,60 @@ export default function UsersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F0F3F7] text-[13px]">
-              {users.map((u) => (
-                <tr key={u.id} className="hover:bg-[#FAFBFD]">
-                  <td className="px-6 py-3.5 font-bold text-[#182230]">{u.name}</td>
-                  <td className="px-6 py-3.5 font-mono text-xs text-[#778397]">
-                    @{u.username}
-                  </td>
-                  <td className="px-6 py-3.5">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                        u.role === "ADMIN"
-                          ? "bg-[#E8F7EF] text-[#16845B]"
-                          : "bg-[#EAF1FF] text-[#477CCE]"
-                      }`}
-                    >
-                      {u.role === "ADMIN" && <ShieldCheck size={12} />}
-                      {u.role === "ADMIN" ? "Pemilik (ADMIN)" : "Kasir (KASIR)"}
-                    </span>
-                  </td>
-                  <td className="px-6 py-3.5">
-                    <div className="flex items-center justify-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openModal(u)}
-                        className="w-8 h-8 rounded-lg border border-[#E8EDF3] hover:border-[#16845B] hover:text-[#16845B] text-[#637083] flex items-center justify-center"
-                        title="Edit akun"
-                      >
-                        <Pencil size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteUser(u)}
-                        className="w-8 h-8 rounded-lg border border-[#E8EDF3] hover:border-[#ED695F] hover:text-[#ED695F] text-[#637083] flex items-center justify-center"
-                        title="Hapus akun"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
+              {loading ? (
+                <tr>
+                  <td colSpan={4} className="px-6 py-10 text-center text-[#778397]">
+                    Memuat akun pengguna...
                   </td>
                 </tr>
-              ))}
+              ) : users.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="px-6 py-10 text-center text-[#778397]">
+                    Belum ada akun pengguna terdaftar.
+                  </td>
+                </tr>
+              ) : (
+                users.map((u) => (
+                  <tr key={u.id} className="hover:bg-[#FAFBFD]">
+                    <td className="px-6 py-3.5 font-bold text-[#182230]">{u.name}</td>
+                    <td className="px-6 py-3.5 font-mono text-xs text-[#778397]">
+                      @{u.username}
+                    </td>
+                    <td className="px-6 py-3.5">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                          u.role === "ADMIN"
+                            ? "bg-[#E8F7EF] text-[#16845B]"
+                            : "bg-[#EAF1FF] text-[#477CCE]"
+                        }`}
+                      >
+                        {u.role === "ADMIN" && <ShieldCheck size={12} />}
+                        {u.role === "ADMIN" ? "Pemilik (ADMIN)" : "Kasir (KASIR)"}
+                      </span>
+                    </td>
+                    <td className="px-6 py-3.5">
+                      <div className="flex items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openModal(u)}
+                          className="w-8 h-8 rounded-lg border border-[#E8EDF3] hover:border-[#16845B] hover:text-[#16845B] text-[#637083] flex items-center justify-center"
+                          title="Edit akun"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteUser(u)}
+                          className="w-8 h-8 rounded-lg border border-[#E8EDF3] hover:border-[#ED695F] hover:text-[#ED695F] text-[#637083] flex items-center justify-center"
+                          title="Hapus akun"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -592,7 +534,7 @@ export default function UsersPage() {
                   required
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
-                  placeholder="Contoh: Budi Santoso"
+                  placeholder="Contoh: Syarif"
                   className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm"
                 />
               </div>
@@ -606,7 +548,7 @@ export default function UsersPage() {
                   required
                   value={formUsername}
                   onChange={(e) => setFormUsername(e.target.value)}
-                  placeholder="Contoh: budi_kasir"
+                  placeholder="Contoh: kasir_sore"
                   className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm"
                 />
               </div>

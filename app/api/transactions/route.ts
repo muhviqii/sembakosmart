@@ -15,7 +15,7 @@ function generateInvoiceNumber(): string {
   const now = new Date();
   const datePart = now.toISOString().slice(0, 10).replace(/-/g, "");
   const randomPart = Math.floor(1000 + Math.random() * 9000);
-  return `TRX-${datePart}-${Date.now().toString().slice(-4)}${randomPart}`;
+  return `TRX-${datePart}-${randomPart}`;
 }
 
 export async function POST(request: Request) {
@@ -48,9 +48,9 @@ export async function POST(request: Request) {
         const hashedPassword = await bcrypt.hash("admin123", 10);
         defaultUser = await prisma.user.create({
           data: {
-            username: "admin",
+            username: "syarif",
             passwordHash: hashedPassword,
-            name: "Admin Sembako",
+            name: "Syarif (Pemilik Toko)",
             role: Role.ADMIN,
           },
           select: { id: true },
@@ -62,6 +62,27 @@ export async function POST(request: Request) {
     const invoiceNumber = generateInvoiceNumber();
 
     const result = await prisma.$transaction(async (tx) => {
+      // Validasi stok setiap produk sebelum transaksi diproses
+      for (const item of items as CartItemInput[]) {
+        const productId = item.productId || item.id || "";
+        const qty = Number(item.quantity);
+        if (!productId || qty <= 0) {
+          throw new Error("Item keranjang tidak valid");
+        }
+        const product = await tx.product.findUnique({
+          where: { id: productId },
+          select: { id: true, name: true, stock: true },
+        });
+        if (!product) {
+          throw new Error("Produk tidak ditemukan di database");
+        }
+        if (product.stock < qty) {
+          throw new Error(
+            `Stok "${product.name}" tidak mencukupi (tersisa ${product.stock}, diminta ${qty})`
+          );
+        }
+      }
+
       // 1. Simpan Transaksi Utama (Sale) beserta SaleItem
       const newSale = await tx.sale.create({
         data: {
@@ -85,7 +106,10 @@ export async function POST(request: Request) {
           },
         },
         include: {
-          items: true,
+          cashier: { select: { name: true } },
+          items: {
+            include: { product: { select: { name: true } } },
+          },
         },
       });
 
@@ -96,11 +120,7 @@ export async function POST(request: Request) {
 
         await tx.product.update({
           where: { id: productId },
-          data: {
-            stock: {
-              decrement: qty,
-            },
-          },
+          data: { stock: { decrement: qty } },
         });
 
         await tx.stockMovement.create({
@@ -119,10 +139,11 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, transaction: result }, { status: 201 });
   } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Gagal memproses transaksi di database";
     console.error("Gagal memproses transaksi:", error);
-    return NextResponse.json(
-      { error: "Gagal memproses transaksi di database" },
-      { status: 500 }
-    );
+    const isClientError =
+      message.includes("Stok") || message.includes("tidak valid") || message.includes("tidak ditemukan");
+    return NextResponse.json({ error: message }, { status: isClientError ? 400 : 500 });
   }
 }

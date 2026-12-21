@@ -12,13 +12,11 @@ import {
   ChevronRight,
 } from "lucide-react";
 import {
-  DEMO_CATEGORIES,
-  DEMO_PRODUCTS,
   formatRupiah,
   getInitials,
   getProductStatus,
   inferUnit,
-} from "@/lib/demo-data";
+} from "@/lib/format";
 
 interface Category {
   id: string;
@@ -38,26 +36,26 @@ interface Product {
   category?: Category;
 }
 
-const ITEMS_PER_PAGE = 8;
+const ITEMS_PER_PAGE = 10;
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<Category[]>(DEMO_CATEGORIES);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isDemo, setIsDemo] = useState(false);
 
-  // Filters
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [page, setPage] = useState(1);
 
-  // Modal state
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
   const [toast, setToast] = useState("");
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -69,9 +67,7 @@ export default function ProductsPage() {
     stock: "0",
     minStock: "5",
   });
-  const [refreshKey, setRefreshKey] = useState(0);
 
-  // Read optional ?q= from global topbar search
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
@@ -89,57 +85,23 @@ export default function ProductsPage() {
     async function fetchData() {
       try {
         const [resProducts, resCategories] = await Promise.all([
-          fetch("/api/products"),
-          fetch("/api/categories"),
+          fetch("/api/products", { cache: "no-store" }),
+          fetch("/api/categories", { cache: "no-store" }),
         ]);
 
-        if (!resProducts.ok) throw new Error("API error");
-
-        const prodData = await resProducts.json();
-        const catData = resCategories.ok ? await resCategories.json() : [];
         if (!active) return;
 
-        if (Array.isArray(catData) && catData.length > 0) {
-          setCategories(catData);
+        if (resCategories.ok) {
+          const catData = await resCategories.json();
+          if (Array.isArray(catData)) setCategories(catData);
         }
 
-        if (Array.isArray(prodData) && prodData.length > 0) {
-          setProducts(prodData);
-          setIsDemo(false);
-        } else {
-          setProducts(
-            DEMO_PRODUCTS.map((p) => ({
-              id: p.id,
-              name: p.name,
-              sku: p.sku,
-              barcode: p.barcode,
-              buyPrice: p.buyPrice,
-              sellPrice: p.sellPrice,
-              stock: p.stock,
-              minStock: p.minStock,
-              categoryId: p.categoryId,
-              category: { id: p.categoryId, name: p.categoryName },
-            }))
-          );
-          setIsDemo(true);
+        if (resProducts.ok) {
+          const prodData = await resProducts.json();
+          if (Array.isArray(prodData)) setProducts(prodData);
         }
-      } catch {
-        if (!active) return;
-        setProducts(
-          DEMO_PRODUCTS.map((p) => ({
-            id: p.id,
-            name: p.name,
-            sku: p.sku,
-            barcode: p.barcode,
-            buyPrice: p.buyPrice,
-            sellPrice: p.sellPrice,
-            stock: p.stock,
-            minStock: p.minStock,
-            categoryId: p.categoryId,
-            category: { id: p.categoryId, name: p.categoryName },
-          }))
-        );
-        setIsDemo(true);
+      } catch (err) {
+        console.error("Gagal memuat produk:", err);
       } finally {
         if (active) setLoading(false);
       }
@@ -187,6 +149,29 @@ export default function ProductsPage() {
     setModalOpen(true);
   };
 
+  const handleAddCategory = async () => {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    setAddingCategory(true);
+    try {
+      const res = await fetch("/api/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFormError(data.error || "Gagal menambah kategori");
+        return;
+      }
+      setCategories((prev) => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)));
+      setFormData((prev) => ({ ...prev, categoryId: data.id }));
+      setNewCategoryName("");
+    } finally {
+      setAddingCategory(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError("");
@@ -205,48 +190,6 @@ export default function ProductsPage() {
 
     setSubmitting(true);
     try {
-      if (isDemo) {
-        const cat = categories.find((c) => c.id === formData.categoryId);
-        if (editingProduct) {
-          setProducts((prev) =>
-            prev.map((p) =>
-              p.id === editingProduct.id
-                ? {
-                    ...p,
-                    name: formData.name.trim(),
-                    sku: formData.sku.trim() || null,
-                    barcode: formData.barcode.trim() || null,
-                    buyPrice,
-                    sellPrice,
-                    stock: Number(formData.stock) || 0,
-                    minStock: Number(formData.minStock) || 5,
-                    categoryId: formData.categoryId,
-                    category: cat,
-                  }
-                : p
-            )
-          );
-          showToast("Produk berhasil diperbarui (Mode Demo).");
-        } else {
-          const newProd: Product = {
-            id: `demo-${Date.now()}`,
-            name: formData.name.trim(),
-            sku: formData.sku.trim() || `PRD-${Math.floor(100 + Math.random() * 900)}`,
-            barcode: formData.barcode.trim() || null,
-            buyPrice,
-            sellPrice,
-            stock: Number(formData.stock) || 0,
-            minStock: Number(formData.minStock) || 5,
-            categoryId: formData.categoryId,
-            category: cat,
-          };
-          setProducts((prev) => [newProd, ...prev]);
-          showToast("Produk baru berhasil ditambahkan (Mode Demo).");
-        }
-        setModalOpen(false);
-        return;
-      }
-
       const url = editingProduct
         ? `/api/products/${editingProduct.id}`
         : "/api/products";
@@ -289,12 +232,6 @@ export default function ProductsPage() {
 
   const handleDelete = async (prod: Product) => {
     if (!confirm(`Apakah Anda yakin ingin menghapus produk "${prod.name}"?`)) {
-      return;
-    }
-
-    if (isDemo) {
-      setProducts((prev) => prev.filter((p) => p.id !== prod.id));
-      showToast(`Produk "${prod.name}" dihapus (Mode Demo).`);
       return;
     }
 
@@ -347,12 +284,7 @@ export default function ProductsPage() {
             Data Produk
           </h1>
           <p className="text-[13px] text-[#778397] mt-1">
-            Kelola produk, harga, satuan, dan stok toko.
-            {isDemo && (
-              <span className="ml-2 inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF3DF] text-[#B87316]">
-                Mode Demo
-              </span>
-            )}
+            Kelola daftar barang, harga kulakan, harga jual, dan batas stok toko.
           </p>
         </div>
 
@@ -365,7 +297,6 @@ export default function ProductsPage() {
         </button>
       </div>
 
-      {/* Toast */}
       {toast && (
         <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-[#E8F7EF] border border-[#16845B]/20 text-xs font-bold text-[#16845B]">
           <CheckCircle2 size={16} />
@@ -375,7 +306,6 @@ export default function ProductsPage() {
 
       {/* Main Card */}
       <div className="bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs overflow-hidden">
-        {/* Filter Bar */}
         <div className="p-4 border-b border-[#E8EDF3] flex flex-col md:flex-row items-stretch md:items-center gap-3">
           <div className="relative flex-1 max-w-md">
             <Search
@@ -403,7 +333,7 @@ export default function ProductsPage() {
               }}
               className="h-10 px-3.5 rounded-xl bg-white border border-[#E8EDF3] text-xs font-semibold text-[#4B5563] focus:border-[#16845B] focus:outline-none"
             >
-              <option value="ALL">Filter kategori</option>
+              <option value="ALL">Semua kategori</option>
               {categories.map((cat) => (
                 <option key={cat.id} value={cat.id}>
                   {cat.name}
@@ -419,15 +349,15 @@ export default function ProductsPage() {
               }}
               className="h-10 px-3.5 rounded-xl bg-white border border-[#E8EDF3] text-xs font-semibold text-[#4B5563] focus:border-[#16845B] focus:outline-none"
             >
-              <option value="ALL">Status stok</option>
+              <option value="ALL">Semua status</option>
               <option value="Aman">Aman</option>
               <option value="Menipis">Menipis</option>
               <option value="Kritis">Kritis</option>
+              <option value="Habis">Habis</option>
             </select>
           </div>
         </div>
 
-        {/* Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -435,6 +365,7 @@ export default function ProductsPage() {
                 <th className="px-6 py-3.5">Produk</th>
                 <th className="px-6 py-3.5">SKU</th>
                 <th className="px-6 py-3.5">Kategori</th>
+                <th className="px-6 py-3.5">Harga Beli</th>
                 <th className="px-6 py-3.5">Harga Jual</th>
                 <th className="px-6 py-3.5">Stok</th>
                 <th className="px-6 py-3.5">Status</th>
@@ -444,14 +375,14 @@ export default function ProductsPage() {
             <tbody className="divide-y divide-[#F0F3F7] text-[13px]">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-12 text-center text-[#778397]">
-                    Memuat data produk...
+                  <td colSpan={8} className="px-6 py-12 text-center text-[#778397]">
+                    Memuat data produk dari database...
                   </td>
                 </tr>
               ) : paginatedProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-12 text-center text-[#778397]">
-                    Tidak ada produk yang cocok dengan filter pencarian.
+                  <td colSpan={8} className="px-6 py-12 text-center text-[#778397]">
+                    Belum ada produk yang cocok. Klik &ldquo;+ Tambah produk&rdquo; untuk menambah.
                   </td>
                 </tr>
               ) : (
@@ -473,6 +404,9 @@ export default function ProductsPage() {
                       </td>
                       <td className="px-6 py-4 text-[#4B5563]">
                         {prod.category?.name || "Umum"}
+                      </td>
+                      <td className="px-6 py-4 text-[#778397]">
+                        {formatRupiah(prod.buyPrice)}
                       </td>
                       <td className="px-6 py-4">
                         <span className="font-bold text-[#182230]">
@@ -533,7 +467,6 @@ export default function ProductsPage() {
           </table>
         </div>
 
-        {/* Pagination Footer */}
         <div className="px-6 py-4 border-t border-[#E8EDF3] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#778397]">
           <span>
             Menampilkan {paginatedProducts.length} dari {filteredProducts.length} produk
@@ -578,7 +511,7 @@ export default function ProductsPage() {
       {/* Modal Tambah / Edit Produk */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-[#182230]/45 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#E8EDF3]">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#E8EDF3] max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E8EDF3] mb-4">
               <h2 className="text-base font-bold text-[#182230]">
                 {editingProduct ? "Edit Data Produk" : "Tambah Produk Baru"}
@@ -608,7 +541,7 @@ export default function ProductsPage() {
                   required
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="Contoh: Beras Ramos Premium"
+                  placeholder="Contoh: Gula Merah /bal 10 kg"
                   className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm focus:bg-white focus:border-[#16845B] focus:outline-none"
                 />
               </div>
@@ -643,10 +576,29 @@ export default function ProductsPage() {
                     type="text"
                     value={formData.sku}
                     onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
-                    placeholder="BRS-001"
+                    placeholder="GUL-001"
                     className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm focus:bg-white focus:border-[#16845B] focus:outline-none"
                   />
                 </div>
+              </div>
+
+              {/* Tambah Kategori Cepat */}
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  placeholder="Atau buat kategori baru..."
+                  className="flex-1 h-9 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={addingCategory || !newCategoryName.trim()}
+                  onClick={handleAddCategory}
+                  className="h-9 px-3 rounded-xl border border-[#16845B] text-[#16845B] text-xs font-bold disabled:opacity-40"
+                >
+                  + Kategori
+                </button>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -662,7 +614,7 @@ export default function ProductsPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, buyPrice: e.target.value })
                     }
-                    placeholder="13500"
+                    placeholder="160000"
                     className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm focus:bg-white focus:border-[#16845B] focus:outline-none"
                   />
                 </div>
@@ -679,7 +631,7 @@ export default function ProductsPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, sellPrice: e.target.value })
                     }
-                    placeholder="15000"
+                    placeholder="175000"
                     className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm focus:bg-white focus:border-[#16845B] focus:outline-none"
                   />
                 </div>
