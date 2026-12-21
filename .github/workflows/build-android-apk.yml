@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       server_url:
-        description: "Production Server URL (default: https://sembako-smart.vercel.app)"
+        description: "Demo Server URL (default: https://sembako-smart.vercel.app/demo)"
         required: false
-        default: "https://sembako-smart.vercel.app"
+        default: "https://sembako-smart.vercel.app/demo"
 
 jobs:
   build-android:
@@ -36,7 +36,7 @@ jobs:
 
       - name: Sync Capacitor Android project
         env:
-          CAPACITOR_SERVER_URL: ${{ github.event.inputs.server_url || 'https://sembako-smart.vercel.app' }}
+          CAPACITOR_SERVER_URL: ${{ github.event.inputs.server_url || 'https://sembako-smart.vercel.app/demo' }}
         run: npx cap sync android
 
       - name: Build Debug APK

@@ -19,40 +19,28 @@ async function main() {
     });
   }
 
-  // 2. Akun Awal (Pemilik Mas Syarif: admin/admin & Kasir)
-  const ownerAdminHash = await bcrypt.hash("admin", 10);
-  const adminPasswordHash = await bcrypt.hash("admin123", 10);
-  const kasirPasswordHash = await bcrypt.hash("kasir123", 10);
+  // 2. Akun Demo Awal (Contoh Seed Lokal)
+  const ownerDemoHash = await bcrypt.hash("demo123", 10);
+  const kasirDemoHash = await bcrypt.hash("kasir123", 10);
 
   await prisma.user.upsert({
-    where: { username: "admin" },
+    where: { username: "owner-demo" },
     update: {},
     create: {
-      username: "admin",
-      passwordHash: ownerAdminHash,
-      name: "Mas Syarif (Pemilik Toko)",
+      username: "owner-demo",
+      passwordHash: ownerDemoHash,
+      name: "Pemilik Toko (Demo)",
       role: Role.ADMIN,
     },
   });
 
   await prisma.user.upsert({
-    where: { username: "syarif" },
+    where: { username: "kasir-demo" },
     update: {},
     create: {
-      username: "syarif",
-      passwordHash: adminPasswordHash,
-      name: "Syarif (Pemilik Toko)",
-      role: Role.ADMIN,
-    },
-  });
-
-  await prisma.user.upsert({
-    where: { username: "kasir" },
-    update: {},
-    create: {
-      username: "kasir",
-      passwordHash: kasirPasswordHash,
-      name: "Kasir Berkah Jaya",
+      username: "kasir-demo",
+      passwordHash: kasirDemoHash,
+      name: "Kasir Toko (Demo)",
       role: Role.KASIR,
     },
   });
