@@ -96,9 +96,10 @@ export default function KasirPage() {
     let active = true;
     async function fetchInitial() {
       try {
-        const [resProd, resUsers] = await Promise.all([
+        const [resProd, resUsers, resMe] = await Promise.all([
           fetch("/api/products", { cache: "no-store" }),
           fetch("/api/users", { cache: "no-store" }),
+          fetch("/api/auth/me", { cache: "no-store" }),
         ]);
 
         if (!active) return;
@@ -132,11 +133,14 @@ export default function KasirPage() {
           }
         }
 
+        const meData = resMe.ok ? await resMe.json() : null;
         if (resUsers.ok) {
           const userData = await resUsers.json();
           const list: CashierUser[] = userData.users || [];
           setCashiers(list);
-          if (list.length > 0) {
+          if (meData?.user?.id) {
+            setSelectedCashierId((prev) => prev || meData.user.id);
+          } else if (list.length > 0) {
             setSelectedCashierId((prev) => prev || list[0].id);
           }
         }

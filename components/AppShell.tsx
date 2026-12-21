@@ -20,6 +20,8 @@ import {
   Menu,
   X,
   AlertTriangle,
+  LogOut,
+  ShieldCheck,
 } from "lucide-react";
 
 interface NavItem {
@@ -27,6 +29,7 @@ interface NavItem {
   shortLabel: string;
   href: string;
   icon: React.ElementType;
+  adminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -37,7 +40,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Manajemen Stok", shortLabel: "Stok", href: "/manajemen-stok", icon: Archive },
   { label: "Pembelian Supplier", shortLabel: "Supplier", href: "/pembelian", icon: ShoppingCart },
   { label: "Laporan Penjualan", shortLabel: "Laporan", href: "/laporan", icon: FileBarChart },
-  { label: "Pengguna & Akses", shortLabel: "Akses", href: "/pengguna", icon: Users },
+  { label: "Pengguna & Akses", shortLabel: "Akses", href: "/pengguna", icon: Users, adminOnly: true },
 ];
 
 interface LowStockAlert {
@@ -47,16 +50,39 @@ interface LowStockAlert {
   minStock: number;
 }
 
+interface AuthUser {
+  id: string;
+  username: string;
+  name: string;
+  role: "ADMIN" | "KASIR";
+}
+
+function getUserInitials(name?: string): string {
+  if (!name) return "US";
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const searchRef = useRef<HTMLInputElement>(null);
 
+  const isLoginPage = pathname === "/login";
+
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState("");
   const [alerts, setAlerts] = useState<LowStockAlert[]>([]);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const visibleNavItems = NAV_ITEMS.filter(
+    (item) => !item.adminOnly || currentUser?.role === "ADMIN"
+  );
 
   const activeItem =
     NAV_ITEMS.find((item) =>
@@ -66,6 +92,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     ) || (pathname === "/stok" ? NAV_ITEMS[4] : NAV_ITEMS[0]);
 
   useEffect(() => {
+    if (isLoginPage) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -74,12 +101,25 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [isLoginPage]);
 
-  // Ambil peringatan stok langsung dari database
+  // Ambil sesi user aktif & peringatan stok langsung dari API
   useEffect(() => {
+    if (isLoginPage) return;
     let mounted = true;
-    fetch("/api/dashboard")
+
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (mounted && data?.user) {
+          setCurrentUser(data.user);
+        }
+      })
+      .catch(() => {
+        // handled by proxy
+      });
+
+    fetch("/api/dashboard", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!mounted || !data) return;
@@ -90,10 +130,26 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       .catch(() => {
         if (mounted) setAlerts([]);
       });
+
     return () => {
       mounted = false;
     };
-  }, [pathname]);
+  }, [pathname, isLoginPage]);
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      setCurrentUser(null);
+      setProfileOpen(false);
+      setMobileMenuOpen(false);
+      setLoggingOut(false);
+      router.replace("/login");
+      router.refresh();
+    }
+  };
 
   const handleGlobalSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,6 +158,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     router.push(`/produk?q=${encodeURIComponent(q)}`);
     setGlobalQuery("");
   };
+
+  // Halaman login tampil penuh tanpa sidebar/topbar
+  if (isLoginPage) {
+    return <>{children}</>;
+  }
+
+  const displayName = currentUser?.name || "Pengguna";
+  const displayRole =
+    currentUser?.role === "ADMIN" ? "Pemilik Toko" : currentUser ? "Kasir" : "Memuat...";
 
   return (
     <div className="min-h-screen bg-[#F6F8FB] text-[#182230]">
@@ -126,7 +191,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             Menu Utama
           </div>
           <nav className="space-y-1">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeItem.href === item.href;
               return (
@@ -150,7 +215,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
 
-        <div className="p-4 border-t border-[#F0F3F7]">
+        <div className="p-4 border-t border-[#F0F3F7] space-y-2.5">
           <button
             type="button"
             onClick={() => setHelpOpen(true)}
@@ -169,7 +234,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <ChevronRight size={14} className="text-[#9AA4B2] shrink-0" />
           </button>
-          <div className="mt-3 text-center text-[10px] font-semibold tracking-[0.12em] text-[#9AA4B2]">
+
+          <button
+            type="button"
+            disabled={loggingOut}
+            onClick={handleLogout}
+            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-[#FEE2E2] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626] text-xs font-bold transition disabled:opacity-50"
+          >
+            <LogOut size={14} />
+            {loggingOut ? "Keluar..." : "Keluar Akun"}
+          </button>
+
+          <div className="text-center text-[10px] font-semibold tracking-[0.12em] text-[#9AA4B2]">
             SEMBAKOSMART · V1.0
           </div>
         </div>
@@ -203,7 +279,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
             <nav className="p-4 space-y-1 flex-1 overflow-y-auto">
-              {NAV_ITEMS.map((item) => {
+              {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeItem.href === item.href;
                 return (
@@ -223,8 +299,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 );
               })}
             </nav>
-            <div className="p-4 border-t border-[#E8EDF3] text-center text-[10px] font-semibold tracking-widest text-[#9AA4B2]">
-              SEMBAKOSMART · V1.0
+            <div className="p-4 border-t border-[#E8EDF3] space-y-3">
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#FEF2F2] text-[#DC2626] text-xs font-bold"
+              >
+                <LogOut size={14} /> {loggingOut ? "Keluar..." : "Keluar Akun"}
+              </button>
+              <div className="text-center text-[10px] font-semibold tracking-widest text-[#9AA4B2]">
+                SEMBAKOSMART · V1.0
+              </div>
             </div>
           </div>
         </div>
@@ -275,7 +361,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setNotifOpen((prev) => !prev)}
+                onClick={() => {
+                  setNotifOpen((prev) => !prev);
+                  setProfileOpen(false);
+                }}
                 className="relative w-10 h-10 rounded-xl border border-[#E8EDF3] bg-white hover:bg-[#F8FAFC] flex items-center justify-center text-[#637083] transition"
                 aria-label="Notifikasi stok"
               >
@@ -343,19 +432,60 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
-            <Link
-              href="/pengguna"
-              className="flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-xl hover:bg-[#F6F8FB] transition"
-            >
-              <div className="w-9 h-9 rounded-full bg-[#E8F7EF] text-[#16845B] font-bold text-xs flex items-center justify-center shrink-0">
-                SY
-              </div>
-              <div className="hidden sm:block text-left leading-tight">
-                <div className="text-[13px] font-bold text-[#182230]">Syarif</div>
-                <div className="text-[11px] text-[#778397]">Pemilik Toko</div>
-              </div>
-              <ChevronDown size={14} className="hidden sm:block text-[#9AA4B2]" />
-            </Link>
+            {/* Profile Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileOpen((prev) => !prev);
+                  setNotifOpen(false);
+                }}
+                className="flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-xl hover:bg-[#F6F8FB] transition"
+              >
+                <div className="w-9 h-9 rounded-full bg-[#E8F7EF] text-[#16845B] font-bold text-xs flex items-center justify-center shrink-0">
+                  {getUserInitials(currentUser?.name)}
+                </div>
+                <div className="hidden sm:block text-left leading-tight">
+                  <div className="text-[13px] font-bold text-[#182230] max-w-[140px] truncate">
+                    {displayName}
+                  </div>
+                  <div className="text-[11px] text-[#778397]">{displayRole}</div>
+                </div>
+                <ChevronDown size={14} className="hidden sm:block text-[#9AA4B2]" />
+              </button>
+
+              {profileOpen && (
+                <div className="absolute right-0 mt-2 w-60 bg-white rounded-2xl border border-[#E8EDF3] shadow-xl p-3 z-40 space-y-2">
+                  <div className="px-2.5 py-2 border-b border-[#E8EDF3]">
+                    <p className="text-xs font-bold text-[#182230] truncate">{displayName}</p>
+                    <p className="text-[11px] text-[#778397] mt-0.5">
+                      @{currentUser?.username || "..."} · {displayRole}
+                    </p>
+                  </div>
+
+                  {currentUser?.role === "ADMIN" && (
+                    <Link
+                      href="/pengguna"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-[#182230] hover:bg-[#F6F8FB]"
+                    >
+                      <ShieldCheck size={14} className="text-[#16845B]" />
+                      Pengguna &amp; Hak Akses
+                    </Link>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={loggingOut}
+                    onClick={handleLogout}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-bold text-[#DC2626] hover:bg-[#FEF2F2]"
+                  >
+                    <LogOut size={14} />
+                    {loggingOut ? "Keluar..." : "Keluar Akun"}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

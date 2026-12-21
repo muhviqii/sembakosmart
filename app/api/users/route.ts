@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { Prisma, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 
 function parseRole(role?: string): Role {
   if (role === Role.ADMIN) return Role.ADMIN;
@@ -135,6 +137,17 @@ export async function DELETE(request: Request) {
     if (!id) {
       return NextResponse.json(
         { error: "ID pengguna wajib diisi" },
+        { status: 400 }
+      );
+    }
+
+    const cookieStore = await cookies();
+    const session = await verifySessionToken(
+      cookieStore.get(SESSION_COOKIE_NAME)?.value
+    );
+    if (session && session.userId === id) {
+      return NextResponse.json(
+        { error: "Tidak dapat menghapus akun yang sedang digunakan untuk login." },
         { status: 400 }
       );
     }
