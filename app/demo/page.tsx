@@ -37,6 +37,10 @@ import {
   UserPlus,
   SlidersHorizontal,
   Eye,
+  Bell,
+  HelpCircle,
+  ChevronRight,
+  AlertTriangle,
 } from "lucide-react";
 import { formatRupiah, getInitials, getProductStatus } from "@/lib/format";
 
@@ -273,6 +277,12 @@ export default function InteractiveDemoPage() {
   const [restockQty, setRestockQty] = useState("10");
   const [stockView, setStockView] = useState<"STOCK" | "HISTORY">("STOCK");
 
+  // UI chrome state (matching real AppShell & Dashboard)
+  const [period, setPeriod] = useState<"today" | "7d" | "30d">("today");
+  const [globalQuery, setGlobalQuery] = useState("");
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+
   // Laporan filter state
   const [reportMethod, setReportMethod] = useState<"ALL" | PaymentMethod>("ALL");
 
@@ -376,6 +386,49 @@ export default function InteractiveDemoPage() {
   }, [totalSalesAmount]);
 
   const maxTrend = Math.max(1, ...weeklyTrend.map((w) => w.amount));
+  const weeklyTotal = useMemo(
+    () => weeklyTrend.reduce((sum, pt) => sum + pt.amount, 0),
+    [weeklyTrend]
+  );
+
+  const periodMultiplier = period === "30d" ? 18 : period === "7d" ? 6 : 1;
+  const displayedPeriodSales =
+    period === "today" ? totalSalesAmount : totalSalesAmount + weeklyTotal * (period === "30d" ? 3 : 1);
+  const displayedPeriodTx = sales.length * periodMultiplier;
+
+  const topProducts = useMemo(() => {
+    const map = new Map<string, { qty: number; revenue: number }>();
+    for (const s of sales) {
+      for (const it of s.items) {
+        const prev = map.get(it.productId) || { qty: 0, revenue: 0 };
+        map.set(it.productId, {
+          qty: prev.qty + it.quantity,
+          revenue: prev.revenue + it.subtotal,
+        });
+      }
+    }
+    return products
+      .map((p) => {
+        const agg = map.get(p.id);
+        return {
+          ...p,
+          soldQty: (agg?.qty || 0) * periodMultiplier,
+          revenue: (agg?.revenue || 0) * periodMultiplier,
+        };
+      })
+      .filter((p) => p.soldQty > 0)
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 5);
+  }, [sales, products, periodMultiplier]);
+
+  const handleGlobalSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = globalQuery.trim();
+    if (!q) return;
+    setSearchProd(q);
+    setActiveTab("produk");
+    setGlobalQuery("");
+  };
 
   // Cart handlers
   const addToCart = (prod: DemoProduct) => {
@@ -752,8 +805,8 @@ export default function InteractiveDemoPage() {
           </div>
 
           <div className="px-4 flex-1 overflow-y-auto">
-            <div className="px-3 mb-2 text-[10px] font-bold tracking-[0.12em] text-[#9AA4B2] uppercase">
-              Menu Utama ({role === "ADMIN" ? "Pemilik" : "Kasir"})
+            <div className="px-3 mb-2.5 text-[10px] font-bold tracking-[0.12em] text-[#9AA4B2] uppercase">
+              Menu Utama
             </div>
             <nav className="space-y-1">
               {visibleNav.map((item) => {
@@ -764,7 +817,7 @@ export default function InteractiveDemoPage() {
                     key={item.key}
                     type="button"
                     onClick={() => setActiveTab(item.key)}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] transition text-left ${
+                    className={`relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] transition text-left ${
                       isActive
                         ? "bg-[#E8F7EF] text-[#16845B] font-bold"
                         : "text-[#637083] font-medium hover:bg-[#F3FAF6] hover:text-[#16845B]"
@@ -772,17 +825,36 @@ export default function InteractiveDemoPage() {
                   >
                     <Icon size={18} className="shrink-0" />
                     <span className="truncate">{item.label}</span>
+                    {isActive && (
+                      <span className="absolute -right-4 top-1/2 -translate-y-1/2 w-1 h-6 rounded-l-full bg-[#16845B]" />
+                    )}
                   </button>
                 );
               })}
             </nav>
           </div>
 
-          <div className="p-4 border-t border-[#F0F3F7] space-y-2">
-            <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E8EDF3] text-[11px] text-[#637083] leading-relaxed">
-              <strong className="text-[#182230] block mb-0.5">Coba fitur RBAC!</strong>
-              Ubah sakelar di <em>Pengguna &amp; Akses</em> lalu klik tombol{" "}
-              <strong>Kasir (KASIR)</strong> di bar atas.
+          <div className="p-4 border-t border-[#F0F3F7] space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setHelpOpen(true)}
+              className="w-full flex items-center gap-3 p-3 rounded-xl bg-[#F8FAFC] border border-[#E8EDF3] hover:border-[#16845B]/40 transition text-left"
+            >
+              <div className="w-8 h-8 rounded-lg bg-white border border-[#E8EDF3] flex items-center justify-center text-[#778397] shrink-0">
+                <HelpCircle size={16} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-[12px] font-bold text-[#182230] leading-tight">
+                  Butuh bantuan?
+                </div>
+                <div className="text-[11px] text-[#778397] mt-0.5 truncate">
+                  Panduan penggunaan
+                </div>
+              </div>
+              <ChevronRight size={14} className="text-[#9AA4B2] shrink-0" />
+            </button>
+            <div className="text-center text-[10px] font-semibold tracking-[0.12em] text-[#9AA4B2]">
+              SEMBAKOSMART · V1.0 (DEMO)
             </div>
           </div>
         </aside>
@@ -832,8 +904,8 @@ export default function InteractiveDemoPage() {
 
         {/* Content Column */}
         <div className="flex-1 min-w-0 flex flex-col">
-          <header className="h-[64px] bg-white border-b border-[#E8EDF3] px-4 md:px-7 flex items-center justify-between">
-            <div className="flex items-center gap-3">
+          <header className="sticky top-[49px] z-20 h-[70px] lg:h-[74px] bg-white/95 backdrop-blur-md border-b border-[#E8EDF3] px-4 md:px-7 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
@@ -841,24 +913,103 @@ export default function InteractiveDemoPage() {
               >
                 <Menu size={18} />
               </button>
-              <div className="text-[13px] flex items-center gap-2">
-                <span className="text-[#9AA4B2] hidden sm:inline">SembakoSmart Demo</span>
+              <div className="text-[13px] flex items-center gap-2 truncate">
+                <span className="text-[#9AA4B2] hidden sm:inline">SembakoSmart</span>
                 <span className="text-[#CBD5E1] hidden sm:inline">/</span>
-                <strong className="text-[#182230] font-bold">{activeNavMeta.label}</strong>
+                <strong className="text-[#182230] font-bold truncate">{activeNavMeta.label}</strong>
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <div className="text-right leading-tight">
-                <div className="text-xs font-bold text-[#182230]">
-                  {role === "ADMIN" ? "Pemilik Demo" : "Kasir Demo"}
-                </div>
-                <div className="text-[11px] font-semibold text-[#16845B]">
-                  {role === "ADMIN" ? "Akses Penuh (1/1)" : "Akses Terbatas"}
-                </div>
+            <div className="flex items-center gap-2.5 md:gap-4">
+              <form
+                onSubmit={handleGlobalSearch}
+                className="hidden md:flex items-center gap-2 w-[230px] lg:w-[260px] h-10 px-3 rounded-xl bg-[#F8FAFC] border border-[#E8EDF3] focus-within:border-[#16845B] focus-within:bg-white transition"
+              >
+                <Search size={15} className="text-[#9AA4B2] shrink-0" />
+                <input
+                  type="text"
+                  value={globalQuery}
+                  onChange={(e) => setGlobalQuery(e.target.value)}
+                  placeholder="Cari apa saja..."
+                  className="w-full bg-transparent text-[13px] text-[#182230] placeholder:text-[#9AA4B2] focus:outline-none"
+                />
+                <kbd className="px-1.5 py-0.5 text-[10px] font-semibold text-[#9AA4B2] bg-white border border-[#E8EDF3] rounded">
+                  ⌘K
+                </kbd>
+              </form>
+
+              {/* Notification Bell (matching original AppShell) */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen((prev) => !prev)}
+                  className="relative w-10 h-10 rounded-xl border border-[#E8EDF3] bg-white hover:bg-[#F8FAFC] flex items-center justify-center text-[#637083] transition"
+                  aria-label="Notifikasi stok"
+                >
+                  <Bell size={18} />
+                  {lowStockProducts.length > 0 && (
+                    <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#ED695F] ring-2 ring-white" />
+                  )}
+                </button>
+                {notifOpen && (
+                  <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl border border-[#E8EDF3] shadow-xl p-4 z-40">
+                    <div className="flex items-center justify-between pb-3 border-b border-[#E8EDF3]">
+                      <span className="text-xs font-bold text-[#182230]">
+                        Peringatan Stok ({lowStockProducts.length})
+                      </span>
+                      <button type="button" onClick={() => setNotifOpen(false)}>
+                        <X size={14} className="text-[#9AA4B2]" />
+                      </button>
+                    </div>
+                    <div className="py-2 space-y-2 max-h-60 overflow-y-auto">
+                      {lowStockProducts.length === 0 ? (
+                        <p className="text-xs text-[#778397] py-4 text-center">Semua stok aman.</p>
+                      ) : (
+                        lowStockProducts.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setRestockProductId(item.id);
+                              setActiveTab("pembelian");
+                              setNotifOpen(false);
+                            }}
+                            className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-[#F6F8FB] transition text-left"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-8 h-8 rounded-lg bg-[#FFF3DF] text-[#D18B24] flex items-center justify-center shrink-0">
+                                <AlertTriangle size={14} />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold truncate">{item.name}</p>
+                                <p className="text-[11px] text-[#778397]">
+                                  Stok: {item.stock} (Min: {item.minStock})
+                                </p>
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FEECEE] text-[#D6453D] shrink-0">
+                              Menipis
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="w-9 h-9 rounded-full bg-[#16845B] text-white text-xs font-extrabold flex items-center justify-center">
-                {role === "ADMIN" ? "PM" : "KS"}
+
+              <div className="flex items-center gap-2.5 pl-1">
+                <div className="hidden sm:block text-right leading-tight">
+                  <div className="text-[13px] font-bold text-[#182230]">
+                    {role === "ADMIN" ? "Pemilik Demo" : "Kasir Demo"}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[#16845B]">
+                    {role === "ADMIN" ? "Pemilik Toko" : "Kasir"}
+                  </div>
+                </div>
+                <div className="w-9 h-9 rounded-full bg-[#16845B] text-white text-xs font-extrabold flex items-center justify-center">
+                  {role === "ADMIN" ? "PM" : "KS"}
+                </div>
               </div>
             </div>
           </header>
@@ -906,70 +1057,125 @@ export default function InteractiveDemoPage() {
               </div>
             ) : (
               <>
-                {/* 1. DASHBOARD */}
+                {/* 1. DASHBOARD (100% visual parity with original app/page.tsx) */}
                 {activeTab === "dashboard" && (
                   <div className="space-y-6">
-                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                    <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
                       <div>
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E8F7EF] text-[#16845B] text-[10px] font-bold mb-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#16845B] animate-pulse" />
-                          Simulasi Real-Time · Coba transaksi di Kasir
-                        </span>
-                        <h1 className="text-[26px] font-extrabold tracking-tight text-[#182230]">
+                        <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                          <p className="text-[10px] font-extrabold tracking-[0.14em] text-[#16845B] uppercase">
+                            Ringkasan Toko
+                          </p>
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#E8F7EF] text-[#16845B] text-[10px] font-bold">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#16845B] animate-pulse" />
+                            Sinkron otomatis · Multi-HP (Sandbox)
+                          </span>
+                        </div>
+                        <h1 className="text-[26px] md:text-[28px] font-extrabold tracking-tight text-[#182230] leading-tight">
                           Selamat datang, {role === "ADMIN" ? "Pemilik Demo" : "Kasir Demo"}
                         </h1>
-                        <p className="text-xs text-[#778397] mt-1">
-                          Angka di bawah ini adalah data simulasi demo yang langsung berubah saat Anda mencoba Kasir / Restock.
+                        <p className="text-[13px] text-[#778397] mt-1">
+                          Berikut kondisi simulasi Toko Contoh — 100% terpisah dari database asli Toko Sembako Berkah Jaya.
                         </p>
+                      </div>
+
+                      {/* Period Switcher (identical to original Dashboard) */}
+                      <div className="inline-flex items-center p-1 bg-white border border-[#E8EDF3] rounded-xl shadow-2xs self-start md:self-auto">
+                        {(
+                          [
+                            { key: "today", label: "Hari ini" },
+                            { key: "7d", label: "7 hari" },
+                            { key: "30d", label: "30 hari" },
+                          ] as const
+                        ).map((tab) => (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            onClick={() => setPeriod(tab.key)}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                              period === tab.key
+                                ? "bg-[#16845B] text-white shadow-xs"
+                                : "text-[#778397] hover:text-[#182230]"
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                      <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs">
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="text-[11px] font-bold tracking-wider uppercase text-[#778397]">Total Penjualan</span>
+                          <div className="w-9 h-9 rounded-xl bg-[#E8F7EF] text-[#16845B] flex items-center justify-center shrink-0"><BarChart2 size={18} /></div>
+                        </div>
+                        <div className="mt-3 text-[24px] font-extrabold tracking-tight">{formatRupiah(displayedPeriodSales)}</div>
+                        <p className="mt-2 text-xs font-medium text-[#778397]">Dari {displayedPeriodTx} transaksi tercatat</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setActiveTab("kasir")}
-                        className="h-10 px-4 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold inline-flex items-center gap-2 self-start sm:self-auto"
+                        className="text-left bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs hover:border-[#477CCE]/50 transition"
                       >
-                        <Receipt size={15} /> Coba Transaksi Kasir
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="text-[11px] font-bold tracking-wider uppercase text-[#778397]">Transaksi</span>
+                          <div className="w-9 h-9 rounded-xl bg-[#EAF1FF] text-[#477CCE] flex items-center justify-center shrink-0"><Receipt size={18} /></div>
+                        </div>
+                        <div className="mt-3 text-[24px] font-extrabold tracking-tight">{displayedPeriodTx}</div>
+                        <p className="mt-2 text-xs font-semibold text-[#16845B]">Tercatat di sistem POS →</p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("pembelian")}
+                        className="text-left bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs hover:border-[#ED695F]/50 transition"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="text-[11px] font-bold tracking-wider uppercase text-[#778397]">Stok Kritis / Habis</span>
+                          <div className="w-9 h-9 rounded-xl bg-[#FEECEE] text-[#ED695F] flex items-center justify-center shrink-0"><Archive size={18} /></div>
+                        </div>
+                        <div className="mt-3 text-[24px] font-extrabold tracking-tight">{lowStockProducts.length}</div>
+                        <p className="mt-2 text-xs font-semibold text-[#D6453D]">Perlu input stok masuk / restock</p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("produk")}
+                        className="text-left bg-white p-5 rounded-2xl border border-[#E8EDF3] shadow-2xs hover:border-[#8C62CF]/50 transition"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="text-[11px] font-bold tracking-wider uppercase text-[#778397]">Produk Terdaftar</span>
+                          <div className="w-9 h-9 rounded-xl bg-[#F2EAFF] text-[#8C62CF] flex items-center justify-center shrink-0"><Box size={18} /></div>
+                        </div>
+                        <div className="mt-3 text-[24px] font-extrabold tracking-tight">{products.length}</div>
+                        <p className="mt-2 text-xs font-medium text-[#778397]">{categories.length - 1} kategori produk</p>
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                      <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3]">
-                        <div className="flex items-start justify-between">
-                          <span className="text-[11px] font-bold uppercase text-[#778397]">Total Penjualan Hari Ini</span>
-                          <div className="w-9 h-9 rounded-xl bg-[#E8F7EF] text-[#16845B] flex items-center justify-center"><BarChart2 size={18} /></div>
-                        </div>
-                        <div className="mt-3 text-2xl font-extrabold">{formatRupiah(totalSalesAmount)}</div>
-                        <p className="mt-1.5 text-xs text-[#16845B] font-semibold">Live dari {sales.length} transaksi demo</p>
-                      </div>
-                      <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3]">
-                        <div className="flex items-start justify-between">
-                          <span className="text-[11px] font-bold uppercase text-[#778397]">Transaksi</span>
-                          <div className="w-9 h-9 rounded-xl bg-[#EAF1FF] text-[#477CCE] flex items-center justify-center"><Receipt size={18} /></div>
-                        </div>
-                        <div className="mt-3 text-2xl font-extrabold">{sales.length}</div>
-                        <p className="mt-1.5 text-xs text-[#778397]">Tercatat di POS sandbox</p>
-                      </div>
-                      <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3]">
-                        <div className="flex items-start justify-between">
-                          <span className="text-[11px] font-bold uppercase text-[#778397]">Stok Perlu Restock</span>
-                          <div className="w-9 h-9 rounded-xl bg-[#FEECEE] text-[#ED695F] flex items-center justify-center"><Archive size={18} /></div>
-                        </div>
-                        <div className="mt-3 text-2xl font-extrabold">{lowStockProducts.length}</div>
-                        <p className="mt-1.5 text-xs text-[#D6453D] font-semibold">Stok &le; batas minimum</p>
-                      </div>
-                      <div className="bg-white p-5 rounded-2xl border border-[#E8EDF3]">
-                        <div className="flex items-start justify-between">
-                          <span className="text-[11px] font-bold uppercase text-[#778397]">Produk Demo</span>
-                          <div className="w-9 h-9 rounded-xl bg-[#F2EAFF] text-[#8C62CF] flex items-center justify-center"><Box size={18} /></div>
-                        </div>
-                        <div className="mt-3 text-2xl font-extrabold">{products.length}</div>
-                        <p className="mt-1.5 text-xs text-[#778397]">{categories.length - 1} kategori sembako</p>
-                      </div>
-                    </div>
-
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                      <div className="lg:col-span-7 bg-white p-6 rounded-2xl border border-[#E8EDF3]">
-                        <h2 className="text-[15px] font-bold">Tren Penjualan 7 Hari (Simulasi)</h2>
-                        <p className="text-xs text-[#778397] mt-0.5">Bar &ldquo;Hari ini&rdquo; naik otomatis setiap Anda checkout di Kasir</p>
+                      <div className="lg:col-span-7 xl:col-span-8 bg-white p-6 rounded-2xl border border-[#E8EDF3] shadow-2xs">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <h2 className="text-[15px] font-bold text-[#182230]">Tren penjualan</h2>
+                            <p className="text-xs text-[#778397] mt-0.5">Performa 7 hari terakhir</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab("laporan")}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-[#16845B] hover:underline shrink-0"
+                          >
+                            Lihat laporan <ArrowRight size={14} />
+                          </button>
+                        </div>
+
+                        <div className="mt-5 flex flex-wrap items-center gap-3">
+                          <span className="text-2xl font-extrabold tracking-tight text-[#182230]">
+                            Rp {(weeklyTotal / 1_000_000).toFixed(2).replace(".", ",")} jt
+                          </span>
+                          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#E8F7EF] text-[#16845B]">
+                            Total 7 hari terakhir
+                          </span>
+                        </div>
+
                         <div className="mt-6 h-[180px] flex items-end justify-between gap-3 border-b border-[#E8EDF3] pb-2">
                           {weeklyTrend.map((pt, idx) => {
                             const h = Math.max(12, Math.round((pt.amount / maxTrend) * 100));
@@ -979,17 +1185,17 @@ export default function InteractiveDemoPage() {
                                 <span className="text-[10px] font-semibold text-[#778397]">
                                   {(pt.amount / 1_000_000).toFixed(1)}jt
                                 </span>
-                                <div className="w-full max-w-[34px] h-[135px] flex items-end">
+                                <div className="w-full max-w-[30px] h-[135px] flex items-end">
                                   <div
                                     style={{ height: `${h}%` }}
-                                    className={`w-full rounded-t-md ${isToday ? "bg-[#16845B]" : "bg-[#239C6D]/75"}`}
+                                    className={`w-full rounded-t-md ${isToday ? "bg-[#16845B]" : "bg-[#239C6D]/80"}`}
                                   />
                                 </div>
                               </div>
                             );
                           })}
                         </div>
-                        <div className="flex justify-between gap-3 mt-2 text-[11px] font-semibold text-[#778397]">
+                        <div className="flex justify-between gap-3 mt-2.5 text-[11px] font-semibold text-[#778397]">
                           {weeklyTrend.map((pt, idx) => (
                             <div key={pt.day} className="flex-1 text-center">
                               <span className={idx === weeklyTrend.length - 1 ? "px-2 py-0.5 rounded bg-[#16845B] text-white" : ""}>
@@ -1000,43 +1206,41 @@ export default function InteractiveDemoPage() {
                         </div>
                       </div>
 
-                      <div className="lg:col-span-5 bg-white p-6 rounded-2xl border border-[#E8EDF3]">
-                        <div className="flex items-center justify-between mb-4">
+                      <div className="lg:col-span-5 xl:col-span-4 bg-white p-6 rounded-2xl border border-[#E8EDF3] shadow-2xs flex flex-col">
+                        <div className="flex items-start justify-between gap-3 mb-4">
                           <div>
-                            <h2 className="text-[15px] font-bold">Peringatan Stok</h2>
-                            <p className="text-xs text-[#778397]">Klik untuk simulasi restock cepat</p>
+                            <h2 className="text-[15px] font-bold text-[#182230]">Peringatan stok</h2>
+                            <p className="text-xs text-[#778397] mt-0.5">Produk perlu perhatian / restock</p>
                           </div>
-                          {role === "ADMIN" && (
-                            <button
-                              type="button"
-                              onClick={() => setActiveTab("pembelian")}
-                              className="text-xs font-bold text-[#16845B] inline-flex items-center gap-1"
-                            >
-                              Restock <ArrowRight size={13} />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab("stok")}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-[#16845B] hover:underline shrink-0"
+                          >
+                            Lihat semua <ArrowRight size={14} />
+                          </button>
                         </div>
-                        <div className="space-y-2.5">
+                        <div className="space-y-3 flex-1">
                           {lowStockProducts.slice(0, 4).map((p) => (
                             <div
                               key={p.id}
-                              className="flex items-center justify-between p-3 rounded-xl bg-[#FAFBFD] border border-[#EDF1F6]"
+                              className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FAFBFD] border border-[#EDF1F6]"
                             >
                               <div className="flex items-center gap-3 min-w-0">
-                                <div className="w-9 h-9 rounded-xl bg-[#FEECEE] text-[#D6453D] text-xs font-extrabold flex items-center justify-center shrink-0">
+                                <div className="w-10 h-10 rounded-xl bg-[#FEECEE] text-[#D6453D] text-xs font-extrabold flex items-center justify-center shrink-0">
                                   {getInitials(p.name)}
                                 </div>
                                 <div className="min-w-0">
-                                  <p className="text-xs font-bold truncate">{p.name}</p>
-                                  <p className="text-[11px] text-[#778397]">
-                                    Tersisa {p.stock} {p.unit} (Min: {p.minStock})
+                                  <p className="text-[13px] font-bold truncate">{p.name}</p>
+                                  <p className="text-[11px] text-[#778397] mt-0.5">
+                                    Tersisa {p.stock} {p.unit}
                                   </p>
                                 </div>
                               </div>
                               <button
                                 type="button"
                                 onClick={() => handleQuickRestock(p.id, 10)}
-                                className="px-2.5 py-1 rounded-lg bg-[#E8F7EF] hover:bg-[#16845B] text-[#16845B] hover:text-white text-[11px] font-bold transition shrink-0"
+                                className="px-2.5 py-1 rounded-full bg-[#FEECEE] hover:bg-[#16845B] text-[#D6453D] hover:text-white text-[11px] font-bold transition shrink-0"
                               >
                                 +10 Restock
                               </button>
@@ -1045,12 +1249,98 @@ export default function InteractiveDemoPage() {
                         </div>
                       </div>
                     </div>
+
+                    {/* Produk Terlaris Table (identical to original Dashboard) */}
+                    <div className="bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs overflow-hidden">
+                      <div className="px-6 py-5 border-b border-[#E8EDF3] flex items-center justify-between gap-3">
+                        <div>
+                          <h2 className="text-[15px] font-bold text-[#182230]">Produk terlaris</h2>
+                          <p className="text-xs text-[#778397] mt-0.5">
+                            Berdasarkan transaksi penjualan tercatat pada periode terpilih
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("produk")}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[#16845B] hover:underline shrink-0"
+                        >
+                          Lihat produk <ArrowRight size={14} />
+                        </button>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="border-b border-[#E8EDF3] text-[11px] font-bold tracking-wider text-[#9AA4B2] uppercase">
+                              <th className="px-6 py-3.5">Produk</th>
+                              <th className="px-6 py-3.5">Kategori</th>
+                              <th className="px-6 py-3.5">Terjual</th>
+                              <th className="px-6 py-3.5">Pendapatan</th>
+                              <th className="px-6 py-3.5">Stok</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#F0F3F7] text-[13px]">
+                            {topProducts.map((item, idx) => {
+                              const status = getProductStatus(item.stock, item.minStock);
+                              return (
+                                <tr key={item.id} className="hover:bg-[#FAFBFD]">
+                                  <td className="px-6 py-4">
+                                    <div className="flex items-center gap-3">
+                                      <span className="w-7 h-7 rounded-lg bg-[#F1F5F9] text-[#64748B] text-xs font-bold flex items-center justify-center shrink-0">
+                                        {idx + 1}
+                                      </span>
+                                      <span className="font-bold text-[#182230]">{item.name}</span>
+                                    </div>
+                                  </td>
+                                  <td className="px-6 py-4 text-[#778397]">{item.category}</td>
+                                  <td className="px-6 py-4 font-semibold">{item.soldQty} {item.unit}</td>
+                                  <td className="px-6 py-4 font-bold">{formatRupiah(item.revenue)}</td>
+                                  <td className="px-6 py-4">
+                                    <span
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                                        status === "Aman"
+                                          ? "bg-[#E8F7EF] text-[#16845B]"
+                                          : status === "Menipis"
+                                          ? "bg-[#FFF3DF] text-[#C27816]"
+                                          : "bg-[#FEECEE] text-[#D6453D]"
+                                      }`}
+                                    >
+                                      <span
+                                        className={`w-1.5 h-1.5 rounded-full ${
+                                          status === "Aman"
+                                            ? "bg-[#16845B]"
+                                            : status === "Menipis"
+                                            ? "bg-[#D18B24]"
+                                            : "bg-[#ED695F]"
+                                        }`}
+                                      />
+                                      {status}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
                   </div>
                 )}
 
                 {/* 2. KASIR / POS */}
                 {activeTab === "kasir" && (
-                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                  <div className="space-y-5">
+                    <div>
+                      <p className="text-[10px] font-extrabold tracking-[0.14em] text-[#16845B] uppercase mb-1">
+                        Transaksi Baru
+                      </p>
+                      <h1 className="text-[26px] font-extrabold tracking-tight text-[#182230] leading-tight">
+                        Kasir / POS
+                      </h1>
+                      <p className="text-[13px] text-[#778397] mt-1">
+                        Pilih produk yang tersedia, hitung total, dan simpan transaksi demo secara instan.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
                     <div className="xl:col-span-8 space-y-4">
                       <div className="bg-white p-4 rounded-2xl border border-[#E8EDF3] space-y-3">
                         <div className="flex items-center gap-2 px-3 h-10 rounded-xl bg-[#F8FAFC] border border-[#E8EDF3]">
@@ -1280,6 +1570,7 @@ export default function InteractiveDemoPage() {
                         </button>
                       </div>
                     </div>
+                  </div>
                   </div>
                 )}
 
@@ -1730,56 +2021,93 @@ export default function InteractiveDemoPage() {
                       </div>
                     </div>
 
-                    <div className="bg-white rounded-2xl border border-[#E8EDF3] overflow-hidden">
-                      <table className="w-full text-left border-collapse text-[13px]">
-                        <thead>
-                          <tr className="border-b border-[#E8EDF3] text-[11px] font-bold text-[#9AA4B2] uppercase">
-                            <th className="px-6 py-3.5">Modul Aplikasi</th>
-                            <th className="px-6 py-3.5 text-center">Pemilik</th>
-                            <th className="px-6 py-3.5 text-center">Izin Kasir</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#F0F3F7]">
-                          {NAV_ITEMS.filter((n) => !n.adminOnly).map((mod) => {
-                            const Icon = mod.icon;
-                            const allowed = kasirEnabled && Boolean(kasirPerms[mod.key]);
-                            return (
-                              <tr key={mod.key}>
-                                <td className="px-6 py-3.5 font-semibold flex items-center gap-3">
-                                  <Icon size={16} className="text-[#778397]" />
-                                  {mod.label}
-                                </td>
-                                <td className="px-6 py-3.5 text-center">
-                                  <span className="inline-flex w-6 h-6 rounded-full bg-[#E8F7EF] text-[#16845B] items-center justify-center">
-                                    <Check size={13} />
-                                  </span>
-                                </td>
-                                <td className="px-6 py-3.5 text-center">
-                                  <button
-                                    type="button"
-                                    disabled={!kasirEnabled}
-                                    onClick={() =>
-                                      setKasirPerms((prev) => ({
-                                        ...prev,
-                                        [mod.key]: !prev[mod.key],
-                                      }))
-                                    }
-                                    className={`w-10 h-6 rounded-full p-0.5 transition disabled:opacity-40 ${
-                                      allowed ? "bg-[#16845B]" : "bg-[#E2E8F0]"
-                                    }`}
-                                  >
-                                    <span
-                                      className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                                        allowed ? "translate-x-4" : "translate-x-0"
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                      <div className="lg:col-span-8 bg-white rounded-2xl border border-[#E8EDF3] shadow-2xs overflow-hidden">
+                        <div className="px-6 py-4 border-b border-[#E8EDF3] flex items-center justify-between">
+                          <div>
+                            <h2 className="text-[15px] font-bold">Hak akses per peran</h2>
+                            <p className="text-xs text-[#778397]">Klik sakelar untuk mengubah izin Kasir secara live</p>
+                          </div>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E8F7EF] text-[#16845B] text-[11px] font-bold">
+                            <Check size={12} /> Aktif langsung
+                          </span>
+                        </div>
+                        <table className="w-full text-left border-collapse text-[13px]">
+                          <thead>
+                            <tr className="border-b border-[#E8EDF3] text-[11px] font-bold text-[#9AA4B2] uppercase">
+                              <th className="px-6 py-3.5">Modul Aplikasi</th>
+                              <th className="px-6 py-3.5 text-center">Pemilik</th>
+                              <th className="px-6 py-3.5 text-center">Izin Kasir</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#F0F3F7]">
+                            {NAV_ITEMS.filter((n) => !n.adminOnly).map((mod) => {
+                              const Icon = mod.icon;
+                              const allowed = kasirEnabled && Boolean(kasirPerms[mod.key]);
+                              return (
+                                <tr key={mod.key}>
+                                  <td className="px-6 py-3.5 font-semibold flex items-center gap-3">
+                                    <Icon size={16} className="text-[#778397]" />
+                                    {mod.label}
+                                  </td>
+                                  <td className="px-6 py-3.5 text-center">
+                                    <span className="inline-flex w-6 h-6 rounded-full bg-[#E8F7EF] text-[#16845B] items-center justify-center">
+                                      <Check size={13} />
+                                    </span>
+                                  </td>
+                                  <td className="px-6 py-3.5 text-center">
+                                    <button
+                                      type="button"
+                                      disabled={!kasirEnabled}
+                                      onClick={() =>
+                                        setKasirPerms((prev) => ({
+                                          ...prev,
+                                          [mod.key]: !prev[mod.key],
+                                        }))
+                                      }
+                                      className={`w-10 h-6 rounded-full p-0.5 transition disabled:opacity-40 ${
+                                        allowed ? "bg-[#16845B]" : "bg-[#E2E8F0]"
                                       }`}
-                                    />
-                                  </button>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                                    >
+                                      <span
+                                        className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                                          allowed ? "translate-x-4" : "translate-x-0"
+                                        }`}
+                                      />
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="lg:col-span-4 bg-white p-6 rounded-2xl border border-[#E8EDF3] shadow-2xs space-y-5">
+                        <div>
+                          <p className="text-[10px] font-extrabold tracking-widest text-[#9AA4B2] uppercase">
+                            Keamanan Akses
+                          </p>
+                          <h2 className="text-[15px] font-bold text-[#182230] mt-1">Aturan peran</h2>
+                        </div>
+                        <div className="space-y-4">
+                          {[
+                            { num: "01", title: "Pemilik (1/1)", desc: "Dapat mengakses seluruh modul, laporan, persetujuan akun, dan hak akses." },
+                            { num: "02", title: "Kasir", desc: "Tidak dapat mengubah peran atau membuka modul tanpa izin Pemilik." },
+                            { num: "03", title: "Isolasi Sandbox", desc: "Mode demo ini terpisah 100% dari database produksi Toko Berkah Jaya." },
+                          ].map((rule) => (
+                            <div key={rule.num} className="flex items-start gap-3">
+                              <span className="w-7 h-7 rounded-lg bg-[#F1F5F9] text-[#64748B] text-[11px] font-bold flex items-center justify-center shrink-0">
+                                {rule.num}
+                              </span>
+                              <div>
+                                <h3 className="text-xs font-bold text-[#182230]">{rule.title}</h3>
+                                <p className="text-xs text-[#778397] mt-0.5 leading-relaxed">{rule.desc}</p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     </div>
 
                     {/* Daftar Akun Demo */}
@@ -2062,6 +2390,32 @@ export default function InteractiveDemoPage() {
                 Simpan Mutasi Demo
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Panduan Demo */}
+      {helpOpen && (
+        <div className="fixed inset-0 z-50 bg-[#182230]/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#E8EDF3]">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E8EDF3] mb-4">
+              <h3 className="text-base font-bold text-[#182230]">Panduan Mode Demo SembakoSmart</h3>
+              <button type="button" onClick={() => setHelpOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <ol className="space-y-2.5 text-[13px] text-[#4B5563] list-decimal list-inside">
+              <li>Bebas coba semua 8 modul: tambah/edit produk, transaksi Kasir POS, stok opname, restock, hingga ekspor CSV.</li>
+              <li>Ubah sakelar izin di <em>Pengguna &amp; Akses</em> lalu klik <strong>Kasir (KASIR)</strong> di bar atas untuk melihat penegakan RBAC langsung.</li>
+              <li>Semua perubahan hanya berjalan di browser Anda — 100% terpisah dari database asli Toko Sembako Berkah Jaya.</li>
+            </ol>
+            <button
+              type="button"
+              onClick={() => setHelpOpen(false)}
+              className="mt-5 w-full py-2.5 rounded-xl bg-[#16845B] text-white text-xs font-bold"
+            >
+              Mengerti
+            </button>
           </div>
         </div>
       )}
