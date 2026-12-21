@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { getOrSyncCurrentUser } from "@/lib/auth-sync";
 
 interface CartItemInput {
   id?: string;
@@ -30,15 +31,16 @@ export async function POST(request: Request) {
       );
     }
 
-    // Pastikan ada user kasir yang valid untuk relasi Sale.cashierId
-    let resolvedCashierId: string | undefined = cashierId;
+    // Pastikan ada user kasir yang valid (prioritaskan pengguna yang sedang login)
+    const loggedInUser = await getOrSyncCurrentUser();
+    let resolvedCashierId: string | undefined = cashierId || loggedInUser?.id;
     if (resolvedCashierId) {
       const existingCashier = await prisma.user.findUnique({
         where: { id: resolvedCashierId },
         select: { id: true },
       });
       if (!existingCashier) {
-        resolvedCashierId = undefined;
+        resolvedCashierId = loggedInUser?.id;
       }
     }
 

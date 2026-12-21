@@ -83,6 +83,28 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [dbError, setDbError] = useState("");
   const [activeBarIndex, setActiveBarIndex] = useState<number>(6);
+  const [userName, setUserName] = useState("Pak Syarif");
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json?.user?.name) return;
+        const raw = String(json.user.name);
+        if (raw.toLowerCase().includes("syarif")) {
+          setUserName("Pak Syarif");
+        } else {
+          setUserName(raw);
+        }
+      })
+      .catch(() => {
+        // keep fallback
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -156,7 +178,7 @@ export default function DashboardPage() {
             Ringkasan Toko
           </p>
           <h1 className="text-[26px] md:text-[28px] font-extrabold tracking-tight text-[#182230] leading-tight">
-            Selamat pagi, Pak Syarif
+            Selamat datang, {userName}
           </h1>
           <p className="text-[13px] text-[#778397] mt-1">
             Berikut kondisi real-time Toko Sembako Berkah Jaya.

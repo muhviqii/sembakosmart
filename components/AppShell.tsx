@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useClerk, UserButton } from "@clerk/nextjs";
 import {
   LayoutGrid,
   Receipt,
@@ -16,15 +17,15 @@ import {
   Bell,
   HelpCircle,
   ChevronRight,
-  ChevronDown,
   Menu,
   X,
   AlertTriangle,
   LogOut,
-  ShieldCheck,
+  ShieldAlert,
 } from "lucide-react";
 
 interface NavItem {
+  key: string;
   label: string;
   shortLabel: string;
   href: string;
@@ -33,14 +34,14 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { label: "Dashboard", shortLabel: "Dashboard", href: "/", icon: LayoutGrid },
-  { label: "Kasir / POS", shortLabel: "Kasir", href: "/kasir", icon: Receipt },
-  { label: "Data Produk", shortLabel: "Produk", href: "/produk", icon: Package },
-  { label: "Prediksi Stok", shortLabel: "Prediksi", href: "/prediksi", icon: TrendingUp },
-  { label: "Manajemen Stok", shortLabel: "Stok", href: "/manajemen-stok", icon: Archive },
-  { label: "Pembelian Supplier", shortLabel: "Supplier", href: "/pembelian", icon: ShoppingCart },
-  { label: "Laporan Penjualan", shortLabel: "Laporan", href: "/laporan", icon: FileBarChart },
-  { label: "Pengguna & Akses", shortLabel: "Akses", href: "/pengguna", icon: Users, adminOnly: true },
+  { key: "dashboard", label: "Dashboard", shortLabel: "Dashboard", href: "/", icon: LayoutGrid },
+  { key: "kasir", label: "Kasir / POS", shortLabel: "Kasir", href: "/kasir", icon: Receipt },
+  { key: "produk", label: "Data Produk", shortLabel: "Produk", href: "/produk", icon: Package },
+  { key: "prediksi", label: "Prediksi Stok", shortLabel: "Prediksi", href: "/prediksi", icon: TrendingUp },
+  { key: "stok", label: "Manajemen Stok", shortLabel: "Stok", href: "/manajemen-stok", icon: Archive },
+  { key: "pembelian", label: "Pembelian Supplier", shortLabel: "Supplier", href: "/pembelian", icon: ShoppingCart },
+  { key: "laporan", label: "Laporan Penjualan", shortLabel: "Laporan", href: "/laporan", icon: FileBarChart },
+  { key: "pengguna", label: "Pengguna & Akses", shortLabel: "Akses", href: "/pengguna", icon: Users, adminOnly: true },
 ];
 
 interface LowStockAlert {
@@ -55,34 +56,56 @@ interface AuthUser {
   username: string;
   name: string;
   role: "ADMIN" | "KASIR";
+  email?: string;
 }
 
-function getUserInitials(name?: string): string {
-  if (!name) return "US";
-  const parts = name.trim().split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[1][0]).toUpperCase();
+interface KasirPermissions {
+  enabled: boolean;
+  perms: Record<string, boolean>;
 }
+
+const DEFAULT_PERMS: KasirPermissions = {
+  enabled: true,
+  perms: {
+    dashboard: true,
+    kasir: true,
+    produk: false,
+    prediksi: false,
+    stok: false,
+    pembelian: false,
+    laporan: false,
+  },
+};
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { signOut } = useClerk();
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const isLoginPage = pathname === "/login";
+  const isAuthPage =
+    pathname.startsWith("/sign-in") ||
+    pathname.startsWith("/sign-up") ||
+    pathname.startsWith("/login");
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState("");
   const [alerts, setAlerts] = useState<LowStockAlert[]>([]);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [kasirPerms, setKasirPerms] = useState<KasirPermissions>(DEFAULT_PERMS);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const visibleNavItems = NAV_ITEMS.filter(
-    (item) => !item.adminOnly || currentUser?.role === "ADMIN"
-  );
+  const isAdmin = currentUser?.role === "ADMIN";
+  const isKasir = currentUser?.role === "KASIR";
+
+  const visibleNavItems = NAV_ITEMS.filter((item) => {
+    if (!currentUser || isAdmin) return true;
+    if (item.adminOnly) return false;
+    if (!kasirPerms.enabled) return false;
+    return Boolean(kasirPerms.perms[item.key]);
+  });
 
   const activeItem =
     NAV_ITEMS.find((item) =>
@@ -91,8 +114,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         : pathname === item.href || pathname.startsWith(`${item.href}/`)
     ) || (pathname === "/stok" ? NAV_ITEMS[4] : NAV_ITEMS[0]);
 
+  const isRouteBlocked =
+    isKasir &&
+    (activeItem.adminOnly ||
+      !kasirPerms.enabled ||
+      !kasirPerms.perms[activeItem.key]);
+
+  const firstAllowedHref = visibleNavItems[0]?.href || "/kasir";
+
   useEffect(() => {
-    if (isLoginPage) return;
+    if (isAuthPage) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -101,12 +132,24 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isLoginPage]);
+  }, [isAuthPage]);
 
-  // Ambil sesi user aktif & peringatan stok langsung dari API
   useEffect(() => {
-    if (isLoginPage) return;
+    if (isAuthPage) return;
     let mounted = true;
+
+    const loadPermissions = () => {
+      fetch("/api/permissions", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (mounted && data && typeof data.enabled === "boolean" && data.perms) {
+            setKasirPerms({ enabled: data.enabled, perms: data.perms });
+          }
+        })
+        .catch(() => {
+          // keep default
+        });
+    };
 
     fetch("/api/auth/me", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
@@ -116,8 +159,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         }
       })
       .catch(() => {
-        // handled by proxy
+        // handled by Clerk middleware
       });
+
+    loadPermissions();
 
     fetch("/api/dashboard", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
@@ -131,23 +176,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         if (mounted) setAlerts([]);
       });
 
+    const handlePermsEvent = () => loadPermissions();
+    window.addEventListener("sembakosmart:permissions-updated", handlePermsEvent);
+
     return () => {
       mounted = false;
+      window.removeEventListener("sembakosmart:permissions-updated", handlePermsEvent);
     };
-  }, [pathname, isLoginPage]);
+  }, [pathname, isAuthPage]);
 
   const handleLogout = async () => {
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await signOut({ redirectUrl: "/sign-in" });
     } finally {
-      setCurrentUser(null);
-      setProfileOpen(false);
-      setMobileMenuOpen(false);
       setLoggingOut(false);
-      router.replace("/login");
-      router.refresh();
     }
   };
 
@@ -159,14 +203,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     setGlobalQuery("");
   };
 
-  // Halaman login tampil penuh tanpa sidebar/topbar
-  if (isLoginPage) {
+  if (isAuthPage) {
     return <>{children}</>;
   }
 
-  const displayName = currentUser?.name || "Pengguna";
+  const displayName = currentUser?.name || "SembakoSmart";
   const displayRole =
-    currentUser?.role === "ADMIN" ? "Pemilik Toko" : currentUser ? "Kasir" : "Memuat...";
+    currentUser?.role === "ADMIN"
+      ? "Pemilik Toko"
+      : currentUser
+      ? "Kasir"
+      : "Memuat...";
 
   return (
     <div className="min-h-screen bg-[#F6F8FB] text-[#182230]">
@@ -361,10 +408,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <div className="relative">
               <button
                 type="button"
-                onClick={() => {
-                  setNotifOpen((prev) => !prev);
-                  setProfileOpen(false);
-                }}
+                onClick={() => setNotifOpen((prev) => !prev)}
                 className="relative w-10 h-10 rounded-xl border border-[#E8EDF3] bg-white hover:bg-[#F8FAFC] flex items-center justify-center text-[#637083] transition"
                 aria-label="Notifikasi stok"
               >
@@ -432,71 +476,70 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
-            {/* Profile Dropdown */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileOpen((prev) => !prev);
-                  setNotifOpen(false);
+            {/* Clerk User Profile + Role Badge */}
+            <div className="flex items-center gap-2.5 pl-1">
+              <div className="hidden sm:block text-right leading-tight">
+                <div className="text-[13px] font-bold text-[#182230] max-w-[150px] truncate">
+                  {displayName}
+                </div>
+                <div className="text-[11px] font-semibold text-[#16845B]">
+                  {displayRole}
+                </div>
+              </div>
+              <UserButton
+                appearance={{
+                  elements: {
+                    avatarBox: "w-9 h-9",
+                  },
                 }}
-                className="flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-xl hover:bg-[#F6F8FB] transition"
-              >
-                <div className="w-9 h-9 rounded-full bg-[#E8F7EF] text-[#16845B] font-bold text-xs flex items-center justify-center shrink-0">
-                  {getUserInitials(currentUser?.name)}
-                </div>
-                <div className="hidden sm:block text-left leading-tight">
-                  <div className="text-[13px] font-bold text-[#182230] max-w-[140px] truncate">
-                    {displayName}
-                  </div>
-                  <div className="text-[11px] text-[#778397]">{displayRole}</div>
-                </div>
-                <ChevronDown size={14} className="hidden sm:block text-[#9AA4B2]" />
-              </button>
-
-              {profileOpen && (
-                <div className="absolute right-0 mt-2 w-60 bg-white rounded-2xl border border-[#E8EDF3] shadow-xl p-3 z-40 space-y-2">
-                  <div className="px-2.5 py-2 border-b border-[#E8EDF3]">
-                    <p className="text-xs font-bold text-[#182230] truncate">{displayName}</p>
-                    <p className="text-[11px] text-[#778397] mt-0.5">
-                      @{currentUser?.username || "..."} · {displayRole}
-                    </p>
-                  </div>
-
-                  {currentUser?.role === "ADMIN" && (
-                    <Link
-                      href="/pengguna"
-                      onClick={() => setProfileOpen(false)}
-                      className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-[#182230] hover:bg-[#F6F8FB]"
-                    >
-                      <ShieldCheck size={14} className="text-[#16845B]" />
-                      Pengguna &amp; Hak Akses
-                    </Link>
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={loggingOut}
-                    onClick={handleLogout}
-                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-bold text-[#DC2626] hover:bg-[#FEF2F2]"
-                  >
-                    <LogOut size={14} />
-                    {loggingOut ? "Keluar..." : "Keluar Akun"}
-                  </button>
-                </div>
-              )}
+              />
             </div>
           </div>
         </header>
 
         <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 md:px-7 py-6 pb-24 lg:pb-8">
-          {children}
+          {isRouteBlocked ? (
+            <div className="max-w-lg mx-auto mt-10 bg-white rounded-2xl border border-[#E8EDF3] shadow-xs p-8 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-[#FEECEE] text-[#D6453D] flex items-center justify-center mx-auto">
+                <ShieldAlert size={28} />
+              </div>
+              <div>
+                <h2 className="text-lg font-extrabold text-[#182230]">
+                  Akses Modul Dibatasi
+                </h2>
+                <p className="text-xs text-[#778397] mt-1.5 leading-relaxed">
+                  {!kasirPerms.enabled
+                    ? "Akses peran Kasir sedang dinonaktifkan sementara oleh Pemilik Toko."
+                    : `Akun Kasir tidak memiliki izin untuk membuka modul "${activeItem.label}". Hubungi Pemilik Toko jika Anda memerlukan akses ini.`}
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-2.5 pt-2">
+                {visibleNavItems.length > 0 && (
+                  <Link
+                    href={firstAllowedHref}
+                    className="h-10 px-5 rounded-xl bg-[#16845B] hover:bg-[#116E4B] text-white text-xs font-bold inline-flex items-center justify-center transition"
+                  >
+                    Kembali ke Modul Diizinkan
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="h-10 px-4 rounded-xl border border-[#E8EDF3] hover:border-[#DC2626] text-xs font-bold text-[#637083] hover:text-[#DC2626] inline-flex items-center gap-1.5 transition"
+                >
+                  <LogOut size={14} /> Ganti Akun
+                </button>
+              </div>
+            </div>
+          ) : (
+            children
+          )}
         </main>
       </div>
 
       {/* Mobile Bottom Navigation */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E8EDF3] px-2 py-1.5 grid grid-cols-5 gap-1">
-        {[NAV_ITEMS[0], NAV_ITEMS[1], NAV_ITEMS[2], NAV_ITEMS[4]].map((item) => {
+        {visibleNavItems.slice(0, 4).map((item) => {
           const Icon = item.icon;
           const isActive = activeItem.href === item.href;
           return (

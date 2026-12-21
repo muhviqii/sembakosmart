@@ -6,6 +6,7 @@ import {
   Receipt,
   LayoutGrid,
   Package,
+  TrendingUp,
   Archive,
   ShoppingCart,
   FileBarChart,
@@ -37,6 +38,7 @@ const MODULES: ModulePermission[] = [
   { key: "dashboard", label: "Dashboard", icon: LayoutGrid },
   { key: "kasir", label: "Kasir / POS", icon: Receipt },
   { key: "produk", label: "Data Produk", icon: Package },
+  { key: "prediksi", label: "Prediksi Stok", icon: TrendingUp },
   { key: "stok", label: "Manajemen Stok", icon: Archive },
   { key: "pembelian", label: "Pembelian Supplier", icon: ShoppingCart },
   { key: "laporan", label: "Laporan Penjualan", icon: FileBarChart },
@@ -46,6 +48,7 @@ const DEFAULT_KASIR_PERMISSIONS: Record<string, boolean> = {
   dashboard: true,
   kasir: true,
   produk: false,
+  prediksi: false,
   stok: false,
   pembelian: false,
   laporan: false,
@@ -73,19 +76,19 @@ export default function UsersPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.resolve().then(() => {
-      if (!active) return;
+    async function loadPermissions() {
       try {
-        const saved = localStorage.getItem("sembakosmart_kasir_perms");
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.perms) setKasirPerms(parsed.perms);
-          if (typeof parsed.enabled === "boolean") setKasirEnabled(parsed.enabled);
+        const res = await fetch("/api/permissions", { cache: "no-store" });
+        if (res.ok && active) {
+          const data = await res.json();
+          if (data.perms) setKasirPerms(data.perms);
+          if (typeof data.enabled === "boolean") setKasirEnabled(data.enabled);
         }
       } catch {
-        // ignore
+        // fallback to defaults
       }
-    });
+    }
+    loadPermissions();
     return () => {
       active = false;
     };
@@ -119,27 +122,37 @@ export default function UsersPage() {
     setTimeout(() => setToast(""), 3500);
   };
 
-  const persistPermissions = (nextEnabled: boolean, nextPerms: Record<string, boolean>) => {
+  const persistPermissions = async (
+    nextEnabled: boolean,
+    nextPerms: Record<string, boolean>
+  ) => {
+    setSavedNotice("Menyimpan...");
     try {
-      localStorage.setItem(
-        "sembakosmart_kasir_perms",
-        JSON.stringify({ enabled: nextEnabled, perms: nextPerms })
-      );
-      setSavedNotice("Tersimpan otomatis");
+      const res = await fetch("/api/permissions", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: nextEnabled, perms: nextPerms }),
+      });
+      if (res.ok) {
+        setSavedNotice("Tersimpan di database");
+        window.dispatchEvent(new Event("sembakosmart:permissions-updated"));
+      } else {
+        setSavedNotice("Gagal menyimpan");
+      }
     } catch {
-      // ignore
+      setSavedNotice("Gagal menyimpan");
     }
   };
 
   const toggleModule = (key: string) => {
     const next = { ...kasirPerms, [key]: !kasirPerms[key] };
     setKasirPerms(next);
-    persistPermissions(kasirEnabled, next);
+    void persistPermissions(kasirEnabled, next);
   };
 
-  const handleSavePermissions = () => {
-    persistPermissions(kasirEnabled, kasirPerms);
-    showToast("Perubahan hak akses peran berhasil disimpan.");
+  const handleSavePermissions = async () => {
+    await persistPermissions(kasirEnabled, kasirPerms);
+    showToast("Perubahan hak akses peran berhasil disimpan & langsung berlaku.");
   };
 
   const openModal = (user?: UserData) => {
@@ -541,16 +554,19 @@ export default function UsersPage() {
 
               <div>
                 <label className="block text-xs font-bold text-[#182230] mb-1">
-                  Username
+                  Email / Username Login
                 </label>
                 <input
                   type="text"
                   required
                   value={formUsername}
                   onChange={(e) => setFormUsername(e.target.value)}
-                  placeholder="Contoh: kasir_sore"
+                  placeholder="Contoh: kasir2@sembakosmart.id"
                   className="w-full h-10 px-3 rounded-xl border border-[#E8EDF3] bg-[#F8FAFC] text-sm"
                 />
+                <p className="text-[11px] text-[#778397] mt-1">
+                  Gunakan format email agar akun otomatis aktif untuk login Clerk.
+                </p>
               </div>
 
               <div>

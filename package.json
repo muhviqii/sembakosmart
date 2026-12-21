@@ -15,6 +15,7 @@
     "@capacitor/android": "^8.5.3",
     "@capacitor/cli": "^8.5.3",
     "@capacitor/core": "^8.5.3",
+    "@clerk/nextjs": "^7.15.3",
     "@ducanh2912/next-pwa": "^10.2.9",
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",

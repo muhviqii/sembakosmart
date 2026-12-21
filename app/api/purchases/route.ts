@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { getOrSyncCurrentUser } from "@/lib/auth-sync";
 
 export async function GET() {
   try {
@@ -51,18 +52,23 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2. Ambil user default, buat otomatis jika belum ada
-    let defaultUser = await prisma.user.findFirst();
-    if (!defaultUser) {
-      const hashedPassword = await bcrypt.hash("admin123", 10);
-      defaultUser = await prisma.user.create({
-        data: {
-          username: "admin",
-          passwordHash: hashedPassword,
-          name: "Admin Sembako",
-          role: Role.ADMIN,
-        },
-      });
+    // 2. Ambil user yang sedang login (atau fallback user pertama jika belum ada)
+    const loggedInUser = await getOrSyncCurrentUser();
+    let actorId = loggedInUser?.id;
+    if (!actorId) {
+      let defaultUser = await prisma.user.findFirst();
+      if (!defaultUser) {
+        const hashedPassword = await bcrypt.hash("admin123", 10);
+        defaultUser = await prisma.user.create({
+          data: {
+            username: "syarif",
+            passwordHash: hashedPassword,
+            name: "Syarif (Pemilik Toko)",
+            role: Role.ADMIN,
+          },
+        });
+      }
+      actorId = defaultUser.id;
     }
 
     // 3. Transaksi Restock & Update Stok
@@ -72,7 +78,7 @@ export async function POST(request: Request) {
       const createdPurchase = await tx.purchase.create({
         data: {
           supplierId: supplier.id,
-          createdById: defaultUser.id,
+          createdById: actorId,
           totalAmount: Number(totalAmount),
         },
       });
@@ -114,7 +120,7 @@ export async function POST(request: Request) {
             type: "IN",
             quantity: addedQty,
             reason: `Restock dari ${supplierName || "Supplier Umum"}`,
-            userId: defaultUser.id,
+            userId: actorId,
           },
         });
       }

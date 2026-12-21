@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getOrSyncCurrentUser } from "@/lib/auth-sync";
 
 export async function GET() {
   try {
@@ -51,6 +52,7 @@ export async function PATCH(request: Request) {
       );
     }
 
+    const currentUser = await getOrSyncCurrentUser();
     const diff = newStock - existing.stock;
     const movementType =
       type || (diff > 0 ? "IN" : diff < 0 ? "OUT" : "ADJUSTMENT");
@@ -71,6 +73,7 @@ export async function PATCH(request: Request) {
             productId,
             type: String(movementType),
             quantity: Math.abs(diff),
+            userId: currentUser?.id,
             reason:
               reason ||
               (diff > 0

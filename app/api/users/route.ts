@@ -1,17 +1,70 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
+import { clerkClient } from "@clerk/nextjs/server";
 import { Prisma, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
+import { getOrSyncCurrentUser } from "@/lib/auth-sync";
 
 function parseRole(role?: string): Role {
   if (role === Role.ADMIN) return Role.ADMIN;
   return Role.KASIR;
 }
 
+async function syncUserToClerk(params: {
+  email?: string;
+  name: string;
+  password?: string;
+  role: Role;
+}) {
+  const email = params.email?.trim().toLowerCase();
+  if (!email || !email.includes("@")) return { synced: false };
+
+  try {
+    const client = await clerkClient();
+    const list = await client.users.getUserList({ emailAddress: [email] });
+    const [firstName, ...rest] = params.name.trim().split(/\s+/);
+    const lastName = rest.join(" ") || undefined;
+
+    if (list.data.length > 0) {
+      const existing = list.data[0];
+      await client.users.updateUser(existing.id, {
+        firstName: firstName || undefined,
+        lastName,
+        ...(params.password
+          ? { password: params.password, skipPasswordChecks: true }
+          : {}),
+        publicMetadata: {
+          ...(existing.publicMetadata || {}),
+          role: params.role,
+        },
+      });
+      return { synced: true, clerkUserId: existing.id };
+    }
+
+    if (params.password) {
+      const created = await client.users.createUser({
+        emailAddress: [email],
+        firstName: firstName || undefined,
+        lastName,
+        password: params.password,
+        skipPasswordChecks: true,
+        publicMetadata: { role: params.role },
+      });
+      return { synced: true, clerkUserId: created.id };
+    }
+  } catch (err) {
+    console.warn("Sinkronisasi Clerk dilewati:", err);
+  }
+  return { synced: false };
+}
+
 export async function GET() {
   try {
+    const current = await getOrSyncCurrentUser();
+    if (!current) {
+      return NextResponse.json({ error: "Silakan login terlebih dahulu" }, { status: 401 });
+    }
+
     const users = await prisma.user.findMany({
       select: {
         id: true,
@@ -20,9 +73,7 @@ export async function GET() {
         role: true,
         createdAt: true,
       },
-      orderBy: {
-        createdAt: "desc",
-      },
+      orderBy: { createdAt: "desc" },
     });
 
     return NextResponse.json({ users });
@@ -37,16 +88,28 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const current = await getOrSyncCurrentUser();
+    if (!current) {
+      return NextResponse.json({ error: "Silakan login terlebih dahulu" }, { status: 401 });
+    }
+    if (current.role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Hanya Pemilik Toko (ADMIN) yang dapat menambahkan akun." },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
-    const { username, name, password, role } = body;
+    const { username, name, password, role, email } = body;
 
     if (!username || !password || !name) {
       return NextResponse.json(
-        { error: "Username, nama, dan kata sandi wajib diisi" },
+        { error: "Username/Email, nama, dan kata sandi wajib diisi" },
         { status: 400 }
       );
     }
 
+    const parsedRole = parseRole(role);
     const passwordHash = await bcrypt.hash(String(password), 10);
 
     const newUser = await prisma.user.create({
@@ -54,7 +117,7 @@ export async function POST(request: Request) {
         username: String(username).trim(),
         name: String(name).trim(),
         passwordHash,
-        role: parseRole(role),
+        role: parsedRole,
       },
       select: {
         id: true,
@@ -65,7 +128,21 @@ export async function POST(request: Request) {
       },
     });
 
-    return NextResponse.json({ user: newUser }, { status: 201 });
+    const loginEmail =
+      (email && String(email).includes("@") ? String(email) : undefined) ||
+      (String(username).includes("@") ? String(username) : undefined);
+
+    const clerkSync = await syncUserToClerk({
+      email: loginEmail,
+      name: newUser.name,
+      password: String(password),
+      role: parsedRole,
+    });
+
+    return NextResponse.json(
+      { user: newUser, clerkSynced: clerkSync.synced },
+      { status: 201 }
+    );
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return NextResponse.json(
@@ -83,8 +160,19 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const current = await getOrSyncCurrentUser();
+    if (!current) {
+      return NextResponse.json({ error: "Silakan login terlebih dahulu" }, { status: 401 });
+    }
+    if (current.role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Hanya Pemilik Toko (ADMIN) yang dapat mengubah akun." },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
-    const { id, username, name, role, password } = body;
+    const { id, username, name, role, password, email } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -113,6 +201,19 @@ export async function PATCH(request: Request) {
       },
     });
 
+    const loginEmail =
+      (email && String(email).includes("@") ? String(email) : undefined) ||
+      (updatedUser.username.includes("@") ? updatedUser.username : undefined);
+
+    if (loginEmail) {
+      await syncUserToClerk({
+        email: loginEmail,
+        name: updatedUser.name,
+        password: password ? String(password) : undefined,
+        role: updatedUser.role,
+      });
+    }
+
     return NextResponse.json({ user: updatedUser });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -131,6 +232,17 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
+    const current = await getOrSyncCurrentUser();
+    if (!current) {
+      return NextResponse.json({ error: "Silakan login terlebih dahulu" }, { status: 401 });
+    }
+    if (current.role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Hanya Pemilik Toko (ADMIN) yang dapat menghapus akun." },
+        { status: 403 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
 
@@ -141,11 +253,7 @@ export async function DELETE(request: Request) {
       );
     }
 
-    const cookieStore = await cookies();
-    const session = await verifySessionToken(
-      cookieStore.get(SESSION_COOKIE_NAME)?.value
-    );
-    if (session && session.userId === id) {
+    if (current.id === id) {
       return NextResponse.json(
         { error: "Tidak dapat menghapus akun yang sedang digunakan untuk login." },
         { status: 400 }
