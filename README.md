@@ -41,7 +41,7 @@
 
 ### 1. Clone & Install Dependencies
 ```bash
-git clone https://github.com/bayusamudrab08-a11y/Sembako-Smart.git
+git clone https://github.com/lyeiz/Sembako-Smart.git
 cd Sembako-Smart
 npm install
 ```
@@ -125,7 +125,7 @@ SembakoSmart supports mobile access in two ways:
 
 Developed as a real-world retail software delivery project for **Toko Sembako Berkah Jaya** (Owner: Mr. Syarif):
 
-- **Bayu Samudra B** ([@bayusamudrab08-a11y](https://github.com/bayusamudrab08-a11y)) — Project Manager & Full-Stack / Backend Lead
+- **Bayu Samudra B** ([@lyeiz](https://github.com/lyeiz)) — Project Manager & Full-Stack / Backend Lead
 - **Muhamad Viqi** ([@muhviqii](https://github.com/muhviqii)) — Front-End & Mobile App Developer
 - **Muhammad Hafiz Azvi** ([@muhammadhafizazvi-a11y](https://github.com/muhammadhafizazvi-a11y)) — UI/UX Designer
 
